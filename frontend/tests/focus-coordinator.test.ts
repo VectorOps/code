@@ -83,6 +83,18 @@ vitest.test.each(["ctrlKey", "metaKey"])(
       .expect(fireEvent.keyDown(button, { key: "r", [modifier]: true }))
       .toBe(false);
     vitest.expect(openHistory).toHaveBeenCalledTimes(2);
+    vitest
+      .expect(openHistory)
+      .toHaveBeenNthCalledWith(
+        1,
+        modifier === "metaKey" ? "global" : "session",
+      );
+    vitest
+      .expect(openHistory)
+      .toHaveBeenNthCalledWith(
+        2,
+        modifier === "metaKey" ? "global" : "session",
+      );
     vitest.expect(beginTyping).not.toHaveBeenCalled();
   },
 );

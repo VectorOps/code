@@ -556,6 +556,9 @@ vitest.test.each(["ctrlKey", "metaKey"])(
     vitest
       .expect(document.activeElement)
       .toBe(view.getByLabelText("Search submitted prompts"));
+    vitest
+      .expect((view.getByLabelText("History scope") as HTMLSelectElement).value)
+      .toBe(modifier === "metaKey" ? "global" : "session");
     const cancel = view.getByRole("button", { name: "Cancel" });
     act(() => cancel.focus());
     const repeated = new KeyboardEvent("keydown", {

@@ -1,6 +1,9 @@
 import * as React from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { PromptHistoryApi } from "../communication/prompt-history";
+import type {
+  HistoryScope,
+  PromptHistoryApi,
+} from "../communication/prompt-history";
 import type { FileSearchApi } from "../communication/file-search";
 import { usePromptRecall } from "../hooks/usePromptRecall";
 import { useFileCompletion } from "../hooks/useFileCompletion";
@@ -119,7 +122,7 @@ export function PromptTextarea({
   readOnly?: boolean;
   editMode?: boolean;
 }) {
-  const [search, setSearch] = React.useState(false);
+  const [search, setSearch] = React.useState<HistoryScope | null>(null);
   function restore(text: string, edge: "start" | "end") {
     flushSync(() => change(text));
     const element = inputRef.current;
@@ -143,10 +146,10 @@ export function PromptTextarea({
       if (element) files.track(element);
     },
   });
-  function openHistory() {
+  function openHistory(scope: HistoryScope) {
     if (!selected || readOnly || !historyApi) return false;
     recall.reset();
-    setSearch(true);
+    setSearch(scope);
     return true;
   }
   useComposerTarget(inputRef, {
@@ -172,7 +175,7 @@ export function PromptTextarea({
       return true;
     },
   });
-  React.useEffect(() => setSearch(false), [scope, historyApi]);
+  React.useEffect(() => setSearch(null), [scope, historyApi]);
   React.useLayoutEffect(() => {
     const element = inputRef.current;
     if (!element) return;
@@ -228,7 +231,7 @@ export function PromptTextarea({
   }
 
   function closeSearch() {
-    flushSync(() => setSearch(false));
+    flushSync(() => setSearch(null));
     inputRef.current?.focus({ preventScroll: true });
   }
 
@@ -310,7 +313,7 @@ export function PromptTextarea({
             if (files.keyDown(event)) return;
             if (isHistoryShortcut(event.nativeEvent) && historyApi) {
               event.preventDefault();
-              openHistory();
+              openHistory(event.metaKey ? "global" : "session");
             } else if (event.ctrlKey && event.key.toLowerCase() === "j") {
               event.preventDefault();
               newline();
@@ -355,7 +358,8 @@ export function PromptTextarea({
       <span className="sr-only" id="message-draft-help">
         {editMode ? "Enter saves. Escape cancels." : "Enter sends."} Shift, Alt,
         Ctrl, or Cmd+Enter adds a line. Up on the first line and Down on the
-        last line recall global prompts. Ctrl+R searches prompt history.
+        last line recall global prompts. Ctrl+R searches this chat's prompt
+        history. Cmd+R searches global prompt history.
         {fileSearch &&
           " Type @ to find workspace files. Use Up and Down to select, Tab or Enter to insert, and Escape to dismiss."}
       </span>
@@ -366,6 +370,7 @@ export function PromptTextarea({
           <PromptHistorySearch
             api={historyApi}
             executionId={executionId}
+            initialScope={search}
             close={closeSearch}
             recall={(text) => {
               recall.reset();

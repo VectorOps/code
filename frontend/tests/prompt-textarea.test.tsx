@@ -287,9 +287,12 @@ vitest.test(
   },
 );
 
-vitest.test(
-  "Ctrl+R searches host history, cycles matches, and recalls text without submitting",
-  async () => {
+vitest.test.each([
+  ["Control", "session"],
+  ["Meta", "global"],
+])(
+  "%s+R searches host history, cycles matches, and recalls text without submitting",
+  async (modifier, scope) => {
     const view = setup();
     view.list.mockResolvedValue({
       entries: [entry(9, "Newest result"), entry(4, "Older result")],
@@ -297,9 +300,12 @@ vitest.test(
     });
     const user = userEvent.setup();
     await user.click(view.input);
-    await user.keyboard("{Control>}r{/Control}");
+    await user.keyboard(`{${modifier}>}r{/${modifier}}`);
     const search = view.getByLabelText("Search submitted prompts");
     vitest.expect(document.activeElement).toBe(search);
+    vitest
+      .expect((view.getByLabelText("History scope") as HTMLSelectElement).value)
+      .toBe(scope);
     await testing.waitFor(() =>
       vitest
         .expect(
@@ -314,7 +320,7 @@ vitest.test(
       vitest.expect(view.list).toHaveBeenLastCalledWith(
         vitest.expect.objectContaining({
           query: "result",
-          scope: "global",
+          scope,
           execution_id: "chat-a",
         }),
       ),
@@ -322,13 +328,37 @@ vitest.test(
     await testing.waitFor(() =>
       vitest.expect(view.queryByText("Loading prompt history…")).toBeNull(),
     );
-    await user.keyboard("{Control>}r{/Control}{Enter}");
+    await user.keyboard(`{${modifier}>}r{/${modifier}}{Enter}`);
     vitest.expect(view.queryByRole("dialog")).toBeNull();
     vitest.expect(view.input.value).toBe("Older result");
     vitest.expect(document.activeElement).toBe(view.input);
     vitest.expect(view.submit).not.toHaveBeenCalled();
   },
 );
+
+vitest.test("reopening history uses the shortcut's scope", async () => {
+  const view = setup();
+  const user = userEvent.setup();
+  for (const scope of ["session", "global", "session"]) {
+    testing.fireEvent.keyDown(view.input, {
+      key: "r",
+      ctrlKey: scope === "session",
+      metaKey: scope === "global",
+    });
+    vitest
+      .expect((view.getByLabelText("History scope") as HTMLSelectElement).value)
+      .toBe(scope);
+    await testing.waitFor(() =>
+      vitest
+        .expect(view.list)
+        .toHaveBeenLastCalledWith(
+          vitest.expect.objectContaining({ scope, execution_id: "chat-a" }),
+        ),
+    );
+    await user.selectOptions(view.getByLabelText("History scope"), "project");
+    await user.keyboard("{Escape}");
+  }
+});
 
 vitest.test(
   "search scopes are host filters and Escape preserves the draft and restores focus",

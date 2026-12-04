@@ -6,16 +6,18 @@ import { isHistoryShortcut } from "../focus/shortcuts";
 export function PromptHistorySearch({
   api,
   executionId,
+  initialScope = "global",
   recall,
   close,
 }: {
   api: history.PromptHistoryApi;
   executionId: string;
+  initialScope?: history.HistoryScope;
   recall: (text: string) => void;
   close: () => void;
 }) {
   const [query, setQuery] = React.useState("");
-  const [scope, setScope] = React.useState<history.HistoryScope>("global");
+  const [scope, setScope] = React.useState(initialScope);
   const [entries, setEntries] = React.useState<history.PromptEntry[]>([]);
   const [before, setBefore] = React.useState<number | null>(null);
   const [selected, setSelected] = React.useState(0);

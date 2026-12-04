@@ -1,4 +1,5 @@
 import { isHistoryShortcut } from "./shortcuts";
+import type { HistoryScope } from "../communication/prompt-history";
 
 export type FocusMode = "workspace" | "protected";
 
@@ -7,7 +8,7 @@ export type ComposerTarget = {
   isEditable: () => boolean;
   focus: () => void;
   beginTyping: (text: string) => void;
-  openHistory?: () => boolean;
+  openHistory?: (scope: HistoryScope) => boolean;
   paste?: (clipboard: DataTransfer) => boolean;
 };
 
@@ -273,7 +274,7 @@ export class FocusCoordinator {
       !this.routingPath(event, document)
     )
       return;
-    this.composer.openHistory?.();
+    this.composer.openHistory?.(event.metaKey ? "global" : "session");
   }
 
   private handlePaste(event: ClipboardEvent, document: Document) {
