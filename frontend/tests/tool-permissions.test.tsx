@@ -14,6 +14,8 @@ class Connection extends RunnerConnection {
   override async request<T>(method: string, params: Params = {}): Promise<T> {
     this.calls.push({ method, params });
     if (method === "tools.rules.list") return { rules: this.rules } as T;
+    if (method === "configuration.get" && params.name === "tools.safety")
+      return { exists: false, value: null } as T;
     if (method === "configuration.get")
       return { exists: true, value: false } as T;
     if (method === "tools.rules.create")
@@ -93,13 +95,20 @@ vitest.test(
         view.container.querySelector(".tool-permissions.settings-content"),
       )
       .toBeTruthy();
-    vitest.expect(connection.calls.slice(0, 2)).toEqual([
-      { method: "tools.rules.list", params: { scope: "workspace" } },
-      {
-        method: "configuration.get",
-        params: { name: "tools.approval.approve_all" },
-      },
-    ]);
+    vitest
+      .expect(view.getByRole("region", { name: "LLM tool safety approval" }))
+      .toBeTruthy();
+    vitest
+      .expect(
+        connection.calls.filter((call) => call.params.name !== "tools.safety"),
+      )
+      .toEqual([
+        { method: "tools.rules.list", params: { scope: "workspace" } },
+        {
+          method: "configuration.get",
+          params: { name: "tools.approval.approve_all" },
+        },
+      ]);
   },
 );
 
@@ -117,6 +126,14 @@ vitest.test(
       <ToolPermissions api={new RunnerApi(connection)} scope={scope} />,
     );
     await view.findByText("No authorization rules in this scope.");
+    vitest
+      .expect(view.queryByRole("region", { name: "LLM tool safety approval" }))
+      .toBeNull();
+    vitest
+      .expect(
+        connection.calls.some((call) => call.params.name === "tools.safety"),
+      )
+      .toBe(false);
     vitest
       .expect(view.queryByRole("checkbox", { name: /Approve all/ }))
       .toBeNull();

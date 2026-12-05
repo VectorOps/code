@@ -140,7 +140,7 @@ vitest.test(
     runner.status = "Connected";
     view.rerender(<RunnerScreen initial={runner.settings} />);
     const dialog = await view.findByRole("dialog", {
-      name: "Set up LLM models",
+      name: "Set up default model",
     });
     vitest.expect(runner.start).not.toHaveBeenCalled();
     const user = userEvent.setup();
@@ -149,7 +149,7 @@ vitest.test(
       "example/default",
     );
     await user.click(
-      testing.within(dialog).getByRole("button", { name: "Save models" }),
+      testing.within(dialog).getByRole("button", { name: "Save model" }),
     );
     vitest.expect(view.queryByRole("dialog")).toBeNull();
     vitest
@@ -158,7 +158,16 @@ vitest.test(
           ([method]) => method === "configuration.set",
         ),
       )
-      .toHaveLength(4);
+      .toEqual([
+        [
+          "configuration.set",
+          {
+            name: "components.llm.model",
+            value: "example/default",
+            permanent: true,
+          },
+        ],
+      ]);
   },
 );
 

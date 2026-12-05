@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from websockets.asyncio.client import connect
+from websockets.typing import Origin
 
 from vectorops_code.desktop import launch, validate_endpoint
 from vectorops_code.assets import AssetServer
@@ -92,7 +93,7 @@ def test_window_title_includes_workspace(
 
 @pytest.mark.asyncio
 async def test_owned_worker_stops_and_joins(tmp_path: Path) -> None:
-    origin = "http://127.0.0.1:8766"
+    origin = Origin("http://127.0.0.1:8766")
     token = secrets.token_urlsafe(32)
     worker = Worker(tmp_path, token, origin)
     endpoint = await asyncio.to_thread(worker.start)
@@ -209,6 +210,19 @@ def test_worker_failure_is_shown_in_window(
         in webview.create_window.return_value.load_html.call_args.args[0]
     )
     assert "worker stopped unexpectedly" in capsys.readouterr().err
+
+
+def test_window_creation_cancelled_cleans_up_worker(tmp_path: Path) -> None:
+    webview = MagicMock()
+    webview.create_window.return_value = None
+    with (
+        patch.dict("sys.modules", {"webview": webview}),
+        patch("vectorops_code.desktop.AssetServer"),
+        patch("vectorops_code.desktop.Worker") as worker,
+    ):
+        launch(tmp_path)
+    webview.start.assert_not_called()
+    worker.return_value.close.assert_called_once_with(raise_failure=True)
 
 
 def test_startup_failure_is_not_masked_by_cleanup(tmp_path: Path) -> None:

@@ -21,6 +21,7 @@ Start and input-response retries reuse their idempotency key when retried with u
 | `default_workflow` | Workflow reference; default `agent` | Yes |
 | `history_limits` | Counts listed below | Yes |
 | `debug_mode` | `auto` (default), `on`, `off` | Yes |
+| `image_max_bytes` | Per-image preparation budget; default 2097152, integer from 65536 to 3145728 | Yes |
 | `development` | Whether this worker was launched in development mode | No |
 | `debug_enabled` | Effective debug visibility, resolved by the backend | No |
 

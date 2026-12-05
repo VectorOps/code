@@ -1,5 +1,6 @@
 import * as React from "react";
 import type { RunnerConnection } from "../communication/websocket";
+import { defaultImageBytes } from "../models/image-limits";
 import { DebugProvider } from "./Diagnostics";
 import {
   defaultHistoryLimits,
@@ -12,6 +13,7 @@ export type DesktopSettings = {
   default_workflow: string;
   history_limits: HistoryLimits;
   debug_mode: "auto" | "on" | "off";
+  image_max_bytes: number;
 };
 
 export type SettingsSnapshot = DesktopSettings & {
@@ -25,6 +27,7 @@ export const defaultDesktopSettings: DesktopSettings = {
   default_workflow: "agent",
   history_limits: defaultHistoryLimits,
   debug_mode: "auto",
+  image_max_bytes: defaultImageBytes,
 };
 
 type Preferences = {

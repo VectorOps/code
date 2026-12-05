@@ -14,13 +14,25 @@
   padding-left: 12px;
   margin: 8px 0;
 }
-.workflow-branch > summary {
-  cursor: pointer;
+.workflow-branch-header {
   padding: 4px 0;
   font-size: 0.85rem;
   color: var(--color-neutral-500);
 }
-.workflow-branch > summary:has(> .workflow-launch-details) {
+.workflow-branch > summary {
+  cursor: pointer;
+}
+.workflow-empty {
+  margin: 4px 0;
+  color: var(--color-neutral-600);
+  font-size: 0.8125rem;
+}
+.workflow-branch-failure {
+  margin-inline-start: 12px;
+  color: var(--color-neutral-700);
+  overflow-wrap: anywhere;
+}
+.workflow-branch-header:has(> .workflow-launch-details) {
   position: relative;
   padding-inline-end: 30px;
   overflow-wrap: anywhere;
@@ -34,9 +46,8 @@
 .workflow-status {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-left: 16px;
-  font-size: 0.85em;
+  vertical-align: middle;
+  margin-inline-start: 8px;
 }
 .workflow-spinner {
   width: 12px;

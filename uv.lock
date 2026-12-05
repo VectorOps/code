@@ -1162,7 +1162,7 @@ dev = [
 requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6,<4" },
     { name = "pywebview", marker = "extra == 'desktop'", specifier = ">=6.2.1,<7" },
-    { name = "vectorops-runner", git = "https://github.com/vectorops/runner.git?rev=3b9478d994be3d46b737ce2cd8c7800cc5674594" },
+    { name = "vectorops-runner", git = "https://github.com/vectorops/runner.git?rev=287302227d12d7d4b9529f34810a7e95f2789681" },
     { name = "websockets", specifier = ">=15,<16" },
 ]
 provides-extras = ["desktop"]
@@ -1179,7 +1179,7 @@ dev = [
 [[package]]
 name = "vectorops-runner"
 version = "0.1.0"
-source = { git = "https://github.com/vectorops/runner.git?rev=3b9478d994be3d46b737ce2cd8c7800cc5674594#3b9478d994be3d46b737ce2cd8c7800cc5674594" }
+source = { git = "https://github.com/vectorops/runner.git?rev=287302227d12d7d4b9529f34810a7e95f2789681#287302227d12d7d4b9529f34810a7e95f2789681" }
 dependencies = [
     { name = "aiohttp" },
     { name = "anyio" },

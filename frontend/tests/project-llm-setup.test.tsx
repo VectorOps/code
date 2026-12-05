@@ -49,7 +49,7 @@ beforeEach(() => {
   }
 });
 
-test("prompts on connection and saves independent permanent model overrides", async () => {
+test("prompts on connection for only the default and saves one permanent override", async () => {
   const { connection, request, writes } = host({ temperature: 0.2 });
   const view = testing.render(
     <ProjectLlmSetup connection={connection} connected={false} />,
@@ -58,29 +58,18 @@ test("prompts on connection and saves independent permanent model overrides", as
   view.rerender(<ProjectLlmSetup connection={connection} connected />);
 
   const dialog = testing.within(
-    await view.findByRole("dialog", { name: "Set up LLM models" }),
+    await view.findByRole("dialog", { name: "Set up default model" }),
   );
   expect(request).toHaveBeenCalledExactlyOnceWith("configuration.get", {
     name: "components.llm",
   });
   const user = userEvent.setup();
-  const save = dialog.getByRole("button", { name: "Save models" });
+  const save = dialog.getByRole("button", { name: "Save model" });
   expect(save).toHaveProperty("disabled", true);
+  expect(dialog.getAllByRole("textbox")).toHaveLength(1);
   await user.type(
     dialog.getByRole("textbox", { name: "Default model" }),
     "  example/default  ",
-  );
-  await user.type(
-    dialog.getByRole("textbox", { name: "Strong model" }),
-    "example/strong",
-  );
-  await user.type(
-    dialog.getByRole("textbox", { name: "Weak model" }),
-    "example/weak",
-  );
-  expect(dialog.getByRole("textbox", { name: "Medium model" })).toHaveProperty(
-    "value",
-    "",
   );
   await user.click(save);
 
@@ -94,93 +83,48 @@ test("prompts on connection and saves independent permanent model overrides", as
         permanent: true,
       },
     ],
-    [
-      "configuration.set",
-      {
-        name: "components.llm.profiles.strong.model",
-        value: "example/strong",
-        permanent: true,
-      },
-    ],
-    [
-      "configuration.set",
-      {
-        name: "components.llm.profiles.medium.model",
-        value: "example/default",
-        permanent: true,
-      },
-    ],
-    [
-      "configuration.set",
-      {
-        name: "components.llm.profiles.weak.model",
-        value: "example/weak",
-        permanent: true,
-      },
-    ],
   ]);
 });
 
-test("does not prompt when all four models are configured", async () => {
-  const { connection, request, writes } = host(completeModels);
-  const view = testing.render(
-    <ProjectLlmSetup connection={connection} connected />,
-  );
-  await testing.act(async () => {});
-  expect(request).toHaveBeenCalledOnce();
-  expect(view.queryByRole("dialog")).toBeNull();
-  expect(writes()).toEqual([]);
-});
+test.each([
+  completeModels,
+  { model: "example/shared" },
+  ...["strong", "medium", "weak", "custom"].map((profile) => ({
+    profiles: { [profile]: { model: `example/${profile}` } },
+  })),
+])(
+  "does not prompt or write when any model is configured: %j",
+  async (value) => {
+    const { connection, request, writes } = host(value);
+    const view = testing.render(
+      <ProjectLlmSetup connection={connection} connected />,
+    );
+    await testing.act(async () => {});
+    expect(request).toHaveBeenCalledOnce();
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(writes()).toEqual([]);
+  },
+);
 
-test("shared-only settings prompt and create every named profile", async () => {
-  const { connection, writes } = host({ model: "example/shared" });
+test.each<Json>([
+  null,
+  {},
+  {
+    model: "  ",
+    profiles: { strong: {}, medium: { model: "" }, weak: { model: "  " } },
+  },
+])("prompts when no models are configured: %j", async (value) => {
+  const { connection, writes } = host(value);
   const view = testing.render(
     <ProjectLlmSetup connection={connection} connected />,
   );
   await view.findByRole("dialog");
   expect(view.getByRole("textbox", { name: "Default model" })).toHaveProperty(
     "value",
-    "example/shared",
+    "",
   );
-  await userEvent
-    .setup()
-    .click(view.getByRole("button", { name: "Save models" }));
-  expect(writes().map(([, params]) => params)).toEqual(
-    [
-      "model",
-      "profiles.strong.model",
-      "profiles.medium.model",
-      "profiles.weak.model",
-    ].map((field) => ({
-      name: `components.llm.${field}`,
-      value: "example/shared",
-      permanent: true,
-    })),
-  );
-  expect(view.queryByRole("dialog")).toBeNull();
+  expect(writes()).toEqual([]);
 });
-
-test.each(["default", "strong", "medium", "weak"])(
-  "prompts when only the %s model is missing and prefills the rest",
-  async (missing) => {
-    const value = structuredClone(completeModels);
-    if (missing === "default") value.model = "";
-    else value.profiles[missing as keyof typeof value.profiles].model = "  ";
-    const { connection } = host(value);
-    const view = testing.render(
-      <ProjectLlmSetup connection={connection} connected />,
-    );
-    await view.findByRole("dialog");
-    for (const name of ["default", "strong", "medium", "weak"]) {
-      expect(
-        view.getByRole("textbox", { name: new RegExp(`^${name} model$`, "i") }),
-      ).toHaveProperty(
-        "value",
-        name === missing ? (name === "default" ? "" : "  ") : `example/${name}`,
-      );
-    }
-  },
-);
 
 test("ignores a stale settings response from another project", async () => {
   const previous = host();
@@ -233,12 +177,12 @@ test("keeps the draft open and lets the user retry a failed save", async () => {
   const user = userEvent.setup();
   const model = view.getByRole("textbox", { name: "Default model" });
   await user.type(model, "example/default");
-  await user.click(view.getByRole("button", { name: "Save models" }));
+  await user.click(view.getByRole("button", { name: "Save model" }));
   await view.findByRole("alert");
   expect(model).toHaveProperty("value", "example/default");
-  await user.click(view.getByRole("button", { name: "Save models" }));
+  await user.click(view.getByRole("button", { name: "Save model" }));
   expect(view.queryByRole("dialog")).toBeNull();
-  expect(writes()).toHaveLength(5);
+  expect(writes()).toHaveLength(2);
 });
 
 test("does not assume missing configuration when the check fails", async () => {

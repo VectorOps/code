@@ -4,7 +4,9 @@ Open a project with the command in the [README](../README.md#open-a-project). Ea
 
 ## Start a conversation
 
-If any of the default, strong, medium, or weak models is missing, **Set up LLM models** opens when you connect, with existing models prefilled. Enter a default model and any profile-specific models you want. Blank profiles receive a copy of the default model. **Save models** saves all four models as permanent overrides for this project only. Choose **Not now** to skip setup.
+If no LLM model is configured, **Set up default model** opens when you connect. Enter a default model and select **Save model** to save it as a permanent override for this project only. Choose **Not now** to skip setup. Existing models, including inherited user settings, skip this prompt.
+
+Configure named models later in **Settings > LLM profiles**. The **Profile** selector always offers `strong`, `medium`, and `weak`, even before they have overrides. Select a profile, enter its **Model**, choose **Workspace** to keep the change, and select **Apply**. Unset profile fields inherit **Shared settings**, including the default model. Opening a profile does not create or copy settings.
 
 Configure provider access in **Settings > LLM authentication** and choose a model in **Settings > LLM profiles**. Provider access uses API keys or browser sign-in, depending on the provider.
 
@@ -12,7 +14,10 @@ Select **New conversation** to start the default workflow. Enter a task, then pr
 
 Tool requests that need permission appear in the conversation. Review the action and its scope before approving it. Manage permission rules in **Settings > Tool permissions**.
 
-Stopping a workflow does not undo actions it has already completed. Closing a locally launched desktop stops its workflows; closing a desktop attached to a [separate worker](connections.md) only disconnects the window.
+Delegated tasks and worker results appear as one-line summaries. Select a summary to read the full message.
+If the parent workflow hides worker transcripts, the conversation shows only the worker headers. Pending approvals are available through **Review**, and workflow failures remain visible.
+
+Use **Stop workflow** next to the message box while the workflow is running. If it has an open chat request while a worker is still running, press **Enter** in the message box to reply. When the workflow pauses for your reply, the button switches to **Send message**. Select **Start workflow** to continue a stopped workflow without sending your draft. Stopping does not undo actions the workflow has already completed. Closing a locally launched desktop stops its workflows; closing a desktop attached to a [separate worker](connections.md) only disconnects the window.
 
 ## Organize recent conversations
 
@@ -54,15 +59,40 @@ Choose a result to restore its text without sending it or importing attachments.
 | Setting | Where to find it |
 | --- | --- |
 | Light, dark, or system appearance | Settings > Visual layout |
-| Default workflow and displayed history limits | Settings > Conversations |
+| Default workflow, image limit, and displayed history limits | Settings > Conversations |
 | Model selection | Settings > LLM profiles |
 | Provider credentials | Settings > LLM authentication |
 | Workflow configuration | Settings > Workflows |
-| Tool permission rules | Settings > Tool permissions |
+| Tool permission rules and LLM safety approval | Settings > Tool permissions |
 | Isolated working copies | Settings > Worktrees |
 | Diagnostic details | Settings > Developer tools |
 
 Conversation history settings control how many execution steps the interface loads and keeps in memory, not how much history Runner stores on disk. The defaults load 1,000 steps initially and 200 per request for earlier steps, with a retention ceiling of 2,000 and a trim target of 1,000. Some execution steps are hidden from the conversation view, so these are not message counts.
+
+### Image attachments
+
+Paste a screenshot or use **Attach images** to select PNG, JPEG, GIF, or WebP files. Under **Settings > Conversations > Image attachments**, set **Image limit (KiB)** and select **Save image limit**. The default is 2048 KiB (2 MiB); the allowed range is 64 to 3072 KiB. Changes apply to newly attached images. Remove and reattach an image to prepare it with a different limit.
+
+Images that fit stay unchanged. Oversized still images are encoded as WebP at their original dimensions first. If necessary, the interface lowers quality and dimensions, stopping at half the original dimensions. Browsers without WebP encoding use PNG resizing instead. The attachment is marked **Optimized for upload**, and its preview shows the processed image. Check that small text is readable before sending. If optimization cannot meet the budget, crop the image or raise the limit.
+
+GIF files and animated PNG or WebP files are not converted. Oversized source files above 32 MiB and images above 40 million pixels cannot be optimized in the interface.
+
+The conversation's input contract can impose a lower limit, including 768 KiB for older Runner versions and existing agent executions. The attachment button's tooltip shows the effective limit. A message can contain four images, or three images with text, within a combined 7 MiB encoded budget. Base64 encoding increases image size by roughly one third. Model providers may impose additional limits.
+
+### LLM tool safety approval
+
+Open **Settings > Tool permissions > LLM tool safety approval** to let a model approve individual tool calls that would otherwise require human confirmation. This is disabled by default and applies across the connected workspace, not just one conversation.
+
+1. Configure a model in **LLM profiles** and its provider access in **LLM authentication**.
+2. Set **Safety LLM profile** to that profile's name and select its **Apply** button. Runner uses `weak` when no safety profile is specified.
+3. Optionally set **Safety timeout (seconds)**, a positive total deadline including authentication. Runner's default is 5 seconds. **Safety prompt** replaces the built-in conservative, read-only policy and cannot be blank. Select **Apply** for each field you change.
+4. Set **LLM safety approval** to **Enabled** and select **Apply**.
+
+Each field has its own **Temporary** or **Workspace** override lifetime. Temporary overrides last until Runner restarts; Workspace overrides persist in this workspace. **Reset** removes overrides and restores startup TOML, which may itself enable approval or specify a custom prompt.
+
+This feature is not an extra check on calls already allowed by rules or global approve all. It cannot override mandatory denials. Model errors, timeouts, and abstentions leave human confirmation required. Existing pending confirmations are not answered automatically. Changes affect fresh assessments; recovery reuses recorded decisions even after the feature is disabled.
+
+The selected provider receives tool names, descriptions, and arguments, without conversation history or tool results. Runner withholds recognizable sensitive input and inputs larger than 16 KiB, but sensitive-data detection is incomplete. Do not enable this feature if call data must not reach that provider. Model approval is not proof of safety and does not sandbox tools. See [Runner's tool approval documentation](https://github.com/vectorops/runner/blob/main/docs/config/tool-approval.md) for the policy and recovery details.
 
 ### Diagnostic details
 
@@ -72,7 +102,7 @@ Under **Settings > Developer tools > Debug interface**, choose:
 - **On**: always show diagnostics.
 - **Off**: hide diagnostics.
 
-Diagnostics include raw records, configuration JSON, and internal identifiers. Commands, results, diffs, errors, and approval controls remain available when diagnostics are hidden. This setting changes the display, not access permissions.
+With the Debug interface enabled, you can expand worker branches and see activity that the workflow normally hides. Use **Debug steps** for raw records. Diagnostics also include configuration JSON and internal identifiers. Approvals remain available with Debug off. This setting changes the display, not access permissions.
 
 ## Data storage
 
@@ -80,7 +110,7 @@ Desktop preferences are saved on the machine running the worker. Settings and pr
 
 | Data | Default location |
 | --- | --- |
-| Appearance, default workflow, history limits, and debug preference | `~/.config/vops-runner/desktop-settings.json` |
+| Appearance, default workflow, image and history limits, and debug preference | `~/.config/vops-runner/desktop-settings.json` |
 | Submitted prompt text for recall and search | `~/.local/state/vectorops-code/prompt-history.sqlite3` for new installations |
 | Hidden conversation IDs and manual-show timestamps | `desktop-sessions.sqlite3` in Runner's workspace data directory, normally `.voc/data/` |
 

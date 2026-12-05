@@ -27,7 +27,7 @@ export function useStepBranchControls(step: StepView, actions: StepActions) {
     return { icons: null, editor: null };
   const editable =
     actions.editInput &&
-    step.kind === "mailbox.input" &&
+    (step.kind === "mailbox.input" || step.agentInput?.kind === "user") &&
     step.state === "completed";
   const successor = actions.branchSuccessors?.get(step.id);
   const branchAfter =

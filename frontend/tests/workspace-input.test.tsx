@@ -4,12 +4,18 @@ import { act, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as vitest from "vitest";
 import { Workspace } from "../src/screens/Workspace";
-import type { InputRequest } from "../src/models/runner";
+import type {
+  Execution,
+  HistoryItem,
+  InputRequest,
+} from "../src/models/runner";
 import { createPortal } from "react-dom";
 import { useFocusBlocker, useFocusRegion } from "../src/focus/FocusProvider";
 import { defaultStepRegistry } from "../src/components/steps/defaults";
 import { PromptHistoryApi } from "../src/communication/prompt-history";
 import { RunnerConnection } from "../src/communication/websocket";
+import * as preparation from "../src/models/image-preparation";
+import { settingsHost, SettingsHarness } from "./desktop-settings-fixture";
 
 vitest.beforeEach(() => {
   vitest.vi.stubGlobal(
@@ -25,45 +31,83 @@ vitest.beforeEach(() => {
 vitest.afterEach(() => vitest.vi.unstubAllGlobals());
 
 vitest.test(
-  "one composer control stops, resumes and sends without losing the draft",
+  "a coordinator with a pending chat and a running worker can stop, resume, and send the saved draft",
   async () => {
     const props = workspaceProps();
     const onResume = vitest.vi.fn(async () => {});
     const running = {
       execution_id: "session-a",
-      reference: "chat:workflow",
+      reference: "builtin:coordinator",
       status: "running",
       active: true,
-      pending_inputs: 0,
+      pending_inputs: 1,
     };
     const view = render(
       <Workspace
         {...props}
         sessions={[running]}
-        pending={[]}
+        execution={{
+          id: request.execution_id,
+          root_workflow_id: "root",
+          status: "running",
+          checkpoint: {
+            heads: { root: request.request_id, worker: "working" },
+          },
+        }}
+        history={[
+          {
+            position: 1,
+            step: {
+              id: "spawn",
+              workflow_id: "root",
+              operation: {
+                kind: "workflow.spawn",
+                child_workflow_id: "worker",
+                description: "Coding worker",
+              },
+              outcome: { kind: "completed" },
+            },
+          },
+          {
+            position: 2,
+            step: {
+              id: request.request_id,
+              previous_step_id: "spawn",
+              workflow_id: "root",
+              operation: { kind: "agent.input" },
+              outcome: { kind: "pending" },
+              deferred_delivery: true,
+            },
+          },
+          {
+            position: 3,
+            step: {
+              id: "working",
+              workflow_id: "worker",
+              operation: { kind: "llm.generate" },
+              outcome: { kind: "streaming" },
+            },
+          },
+        ]}
         onResume={onResume}
       />,
     );
     const user = userEvent.setup();
-    await user.type(view.getByLabelText("Message draft"), "Saved instruction");
+    const draft = view.getByLabelText("Message draft");
+    await user.type(draft, "Saved instruction");
+    pasteClipboard(draft, "", [
+      new File(["png"], "shot.png", { type: "image/png" }),
+    ]);
+    await waitFor(() =>
+      vitest.expect(view.getByAltText("shot.png")).toBeTruthy(),
+    );
     const stop = view.getByRole("button", { name: "Stop workflow" });
     vitest.expect(stop.closest(".composer-area")).not.toBeNull();
-    vitest.expect(view.queryByRole("button", { name: /^Stop$/ })).toBeNull();
+    vitest
+      .expect(view.queryByRole("button", { name: "Send message" }))
+      .toBeNull();
     await user.click(stop);
     vitest.expect(props.onStop).toHaveBeenCalledOnce();
-    vitest
-      .expect(view.getByLabelText("Message draft"))
-      .toHaveProperty("value", "Saved instruction");
-    view.rerender(
-      <Workspace
-        {...props}
-        sessions={[{ ...running, status: "cancelled", active: false }]}
-        pending={[]}
-        onResume={onResume}
-      />,
-    );
-    await user.click(view.getByRole("button", { name: "Start workflow" }));
-    vitest.expect(onResume).toHaveBeenCalledOnce();
     vitest.expect(props.onReply).not.toHaveBeenCalled();
     vitest
       .expect(view.getByLabelText("Message draft"))
@@ -72,19 +116,41 @@ vitest.test(
       <Workspace
         {...props}
         sessions={[
+          { ...running, status: "cancelled", active: false, pending_inputs: 0 },
+        ]}
+        pending={[]}
+        onResume={onResume}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "Start workflow" }));
+    vitest.expect(onResume).toHaveBeenCalledOnce();
+    vitest.expect(props.onReply).not.toHaveBeenCalled();
+    vitest.expect(view.getByAltText("shot.png")).toBeTruthy();
+    vitest
+      .expect(view.getByLabelText("Message draft"))
+      .toHaveProperty("value", "Saved instruction");
+    const resumedRequest = { ...request, request_id: "resumed-chat" };
+    view.rerender(
+      <Workspace
+        {...props}
+        sessions={[
           { ...running, status: "paused", active: false, pending_inputs: 1 },
         ]}
+        pending={[resumedRequest]}
         onResume={onResume}
       />,
     );
     await user.click(view.getByRole("button", { name: "Send message" }));
-    vitest
-      .expect(props.onReply)
-      .toHaveBeenCalledWith(
-        request,
-        { content: [{ type: "text", text: "Saved instruction" }] },
-        vitest.expect.any(String),
-      );
+    vitest.expect(props.onReply).toHaveBeenCalledWith(
+      resumedRequest,
+      {
+        content: [
+          { type: "text", text: "Saved instruction" },
+          { type: "image", mime_type: "image/png", data: "cG5n" },
+        ],
+      },
+      vitest.expect.any(String),
+    );
     vitest
       .expect(view.getByLabelText("Message draft"))
       .toHaveProperty("value", "");
@@ -779,7 +845,7 @@ vitest.test(
 );
 
 vitest.test.each(["", "Change direction"])(
-  "a running steering workflow uses the same control for draft %j and stop",
+  "a running workflow keeps Stop while Enter sends steering draft %j",
   async (value) => {
     const props = workspaceProps();
     const onSteer = vitest.vi.fn(async () => true);
@@ -813,9 +879,12 @@ vitest.test.each(["", "Change direction"])(
     if (value) await user.type(draft, value);
     if (value) {
       vitest
-        .expect(view.queryByRole("button", { name: "Stop workflow" }))
+        .expect(view.getByRole("button", { name: "Stop workflow" }))
+        .toHaveProperty("disabled", false);
+      vitest
+        .expect(view.queryByRole("button", { name: "Send message" }))
         .toBeNull();
-      await user.click(view.getByRole("button", { name: "Send message" }));
+      await user.keyboard("{Enter}");
       vitest.expect(onSteer).toHaveBeenCalledWith(value);
       vitest.expect(draft).toHaveProperty("value", "");
     }
@@ -928,6 +997,61 @@ vitest.test(
     vitest.expect(props.onReply).not.toHaveBeenCalled();
     await user.click(view.getByRole("button", { name: "Remove shot.png" }));
     vitest.expect(view.queryByAltText("shot.png")).toBeNull();
+  },
+);
+
+vitest.test.each([
+  [3145728, 1048576, 1048576],
+  [786432, 2097152, 786432],
+  [undefined, 2097152, 786432],
+])(
+  "image preparation honors advertised %s and configured %s limits",
+  async (advertised, configured, expected) => {
+    const host = settingsHost({ image_max_bytes: configured });
+    const props = workspaceProps();
+    const pending: InputRequest[] = [
+      {
+        ...request,
+        payload:
+          advertised === undefined ? {} : { max_image_bytes: advertised },
+      },
+    ];
+    const optimized = {
+      type: "image" as const,
+      mime_type: "image/webp" as const,
+      data: "cG5n",
+    };
+    const prepare = vitest.vi
+      .spyOn(preparation, "prepareImage")
+      .mockResolvedValue({ image: optimized, optimized: true });
+    const view = render(
+      <SettingsHarness connection={host.connection}>
+        <Workspace {...props} pending={pending} />
+      </SettingsHarness>,
+    );
+    await waitFor(() =>
+      vitest.expect(host.request).toHaveBeenCalledWith("desktop.settings.get"),
+    );
+    const user = userEvent.setup();
+    const file = new File([new Uint8Array(3 * 1024 * 1024)], "screen.png", {
+      type: "image/png",
+    });
+    await user.upload(view.getByLabelText("Choose images"), file);
+    await view.findByText("Optimized for upload");
+    vitest
+      .expect(prepare)
+      .toHaveBeenCalledWith(file, vitest.expect.any(AbortSignal), expected);
+    vitest
+      .expect(view.getByAltText("screen.png").getAttribute("src"))
+      .toBe("data:image/webp;base64,cG5n");
+    await user.click(view.getByRole("button", { name: "Send message" }));
+    vitest
+      .expect(props.onReply)
+      .toHaveBeenCalledWith(
+        pending[0],
+        { content: [optimized] },
+        vitest.expect.any(String),
+      );
   },
 );
 
@@ -1110,6 +1234,151 @@ vitest.test(
     vitest
       .expect(view.getByLabelText("Message draft"))
       .toHaveProperty("value", "");
+  },
+);
+
+vitest.test(
+  "a worker waking the coordinator keeps its chat ticket, draft, attachment, and retry key",
+  async () => {
+    const onReply = vitest.vi.fn(async () => true).mockResolvedValueOnce(false);
+    const session = {
+      execution_id: request.execution_id,
+      root_workflow_id: "root",
+      reference: "builtin:coordinator",
+      status: "paused",
+      active: false,
+      pending_inputs: 1,
+    };
+    const execution: Execution = {
+      id: session.execution_id,
+      root_workflow_id: "root",
+      status: "paused",
+      checkpoint: { heads: { root: request.request_id } },
+    };
+    const spawn: HistoryItem = {
+      position: 1,
+      step: {
+        id: "spawn",
+        workflow_id: "root",
+        operation: {
+          kind: "workflow.spawn",
+          child_workflow_id: "worker",
+          description: "Coding worker",
+        },
+        outcome: { kind: "completed" },
+      },
+    };
+    const input = {
+      id: request.request_id,
+      previous_step_id: "spawn",
+      workflow_id: "root",
+      operation: { kind: "agent.input" },
+      deferred_delivery: true,
+    };
+    const props = { ...workspaceProps(), onReply };
+    const view = render(
+      <Workspace
+        {...props}
+        sessions={[session]}
+        execution={execution}
+        history={[
+          spawn,
+          { position: 2, step: { ...input, outcome: { kind: "pending" } } },
+        ]}
+      />,
+    );
+    const user = userEvent.setup();
+    const draft = view.getByLabelText("Message draft");
+    await user.type(draft, "Keep this draft");
+    pasteClipboard(draft, "", [
+      new File(["png"], "shot.png", { type: "image/png" }),
+    ]);
+    await waitFor(() =>
+      vitest.expect(view.getByAltText("shot.png")).toBeTruthy(),
+    );
+    await user.click(view.getByRole("button", { name: "Send message" }));
+    vitest.expect(onReply).toHaveBeenCalledOnce();
+
+    const history: HistoryItem[] = [
+      spawn,
+      {
+        position: 2,
+        step: {
+          ...input,
+          deliveries: [input.id],
+          outcome: {
+            kind: "completed",
+            result: {
+              kind: "agent",
+              event: {
+                agent_id: "worker",
+                turn_id: "send",
+                completion_step_id: "reply",
+              },
+              ticket: input.id,
+            },
+          },
+        },
+      },
+      {
+        position: 3,
+        step: {
+          id: "reply",
+          workflow_id: "worker",
+          operation: {
+            kind: "agent.reply",
+            input: { turn_id: "send", result: "Worker finished" },
+          },
+          outcome: { kind: "completed", result: null },
+        },
+      },
+      {
+        position: 4,
+        step: {
+          ...input,
+          id: "next-selection",
+          previous_step_id: input.id,
+          outcome: { kind: "pending" },
+        },
+      },
+    ];
+    view.rerender(
+      <Workspace
+        {...props}
+        sessions={[{ ...session, active: true, status: "running" }]}
+        execution={{
+          ...execution,
+          status: "running",
+          checkpoint: { heads: { root: "next-selection", worker: "reply" } },
+        }}
+        history={history}
+        pending={[{ ...request }]}
+      />,
+    );
+    vitest.expect(view.getByText("Worker finished")).toBeTruthy();
+    vitest.expect(draft).toHaveProperty("value", "Keep this draft");
+    vitest.expect(view.getByAltText("shot.png")).toBeTruthy();
+    vitest
+      .expect(view.queryByRole("button", { name: "Send message" }))
+      .toBeNull();
+    vitest
+      .expect(view.getByRole("button", { name: "Stop workflow" }))
+      .toBeTruthy();
+    await user.click(draft);
+    await user.keyboard("{Enter}");
+    vitest.expect(props.onStop).not.toHaveBeenCalled();
+    vitest.expect(onReply).toHaveBeenCalledTimes(2);
+    vitest.expect(onReply.mock.calls[1]).toEqual(onReply.mock.calls[0]);
+    vitest.expect(onReply).toHaveBeenLastCalledWith(
+      request,
+      {
+        content: [
+          { type: "text", text: "Keep this draft" },
+          { type: "image", mime_type: "image/png", data: "cG5n" },
+        ],
+      },
+      vitest.expect.any(String),
+    );
   },
 );
 

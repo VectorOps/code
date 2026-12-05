@@ -1,4 +1,5 @@
 import { object, text, type Json } from "./json";
+import * as limits from "./image-limits";
 
 export const imageTypes = [
   "image/png",
@@ -7,7 +8,7 @@ export const imageTypes = [
   "image/webp",
 ] as const;
 export const imageAccept = imageTypes.join(",");
-export const maxImageBytes = 786432;
+export const maxImageBytes = limits.legacyImageBytes;
 export const maxContentBlocks = 4;
 
 export function clipboardInput(clipboard: DataTransfer): {
@@ -36,7 +37,7 @@ export type ImageInput = {
 
 export type ImageAttachment = { id: string; name: string } & (
   | { state: "preparing" }
-  | { state: "ready"; image: ImageInput }
+  | { state: "ready"; image: ImageInput; optimized?: boolean }
   | { state: "failed"; error: string }
 );
 
@@ -47,13 +48,16 @@ function isImageType(value: string): value is ImageInput["mime_type"] {
 export function readImage(
   file: File,
   signal: AbortSignal,
+  maxBytes = maxImageBytes,
 ): Promise<ImageInput> {
   if (!isImageType(file.type))
     return Promise.reject(new Error("Choose a PNG, JPEG, GIF, or WebP image."));
   const mime = file.type;
-  if (file.size === 0 || file.size > maxImageBytes)
+  if (file.size === 0 || file.size > maxBytes)
     return Promise.reject(
-      new Error("Images must be nonempty and at most 768 KiB each."),
+      new Error(
+        `Images must be nonempty and at most ${limits.imageSize(maxBytes)} each.`,
+      ),
     );
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -83,6 +87,7 @@ export function messageError(
   value: string,
   images: readonly ImageAttachment[],
   requestType?: string,
+  maxBytes = limits.maximumImageBytes,
 ): string {
   if (images.some((image) => image.state === "preparing"))
     return "Preparing images…";
@@ -94,14 +99,28 @@ export function messageError(
     requestType !== "chat.message.v1"
   )
     return "This workflow accepts text only. Remove the images to send.";
-  return contentError(value, images.length);
+  const ready = images.flatMap((item) =>
+    item.state === "ready" ? [item.image] : [],
+  );
+  if (ready.some((image) => limits.encodedImageBytes(image.data) > maxBytes))
+    return `Images must fit within ${limits.imageSize(maxBytes)} for this conversation. Remove and reattach oversized images to optimize them.`;
+  return contentError(value, ready);
 }
 
-function contentError(value: string, imageCount: number): string {
+function contentError(value: string, images: readonly ImageInput[]): string {
   if (Array.from(value).length > 65536)
     return "Messages can contain at most 65,536 text characters.";
-  if (imageCount + (value.trim() ? 1 : 0) > maxContentBlocks)
+  if (images.length + (value.trim() ? 1 : 0) > maxContentBlocks)
     return "A message can contain at most four images, or three images with text.";
+  const content = [
+    ...(value.trim() ? [{ type: "text", text: value }] : []),
+    ...images,
+  ];
+  if (
+    new TextEncoder().encode(JSON.stringify({ content })).byteLength >
+    limits.maximumMessageBytes
+  )
+    return "The combined message exceeds 7 MiB after encoding. Remove an image or lower the image limit and reattach.";
   return "";
 }
 
@@ -109,7 +128,7 @@ export function chatMessage(
   value: string,
   images: readonly ImageInput[] = [],
 ): Json {
-  const error = contentError(value, images.length);
+  const error = contentError(value, images);
   if (error) throw new Error(error);
   const content: Json[] = value.trim() ? [{ type: "text", text: value }] : [];
   content.push(...images);
@@ -132,10 +151,9 @@ export function messageImages(output: Json | undefined): ImageInput[] {
     return image.type === "image" &&
       isImageType(mime) &&
       data.length >= 4 &&
-      data.length <= 1048576 &&
-      /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-        data,
-      )
+      data.length <= (4 * limits.maximumImageBytes) / 3 &&
+      data.length % 4 === 0 &&
+      /^[A-Za-z0-9+/]+={0,2}$/.test(data)
       ? [{ type: "image" as const, mime_type: mime, data }]
       : [];
   });

@@ -268,17 +268,59 @@ vitest.test.each(["running", "starting"])(
   },
 );
 
-vitest.test.each(["paused", "running"])(
-  "a waiting message uses play even when the execution is active with status %s",
+vitest.test.each(["starting", "running"])(
+  "an active %s workflow shows only Stop, but Enter answers its open request",
   async (status) => {
     const view = compose({
       session: { status, active: true, pending_inputs: 1 },
     });
-    const button = view.getByRole("button", { name: "Send message" });
-    vitest.expect(button.querySelector("svg path")).not.toBeNull();
-    await userEvent.setup().click(button);
+    const user = userEvent.setup();
+    const stop = view.getByRole("button", { name: "Stop workflow" });
+    vitest.expect(view.getAllByRole("button")).toEqual([stop]);
+    vitest.expect(stop.querySelector("svg rect")).not.toBeNull();
+    vitest.expect(view.getByText(/Enter to send/)).toBeTruthy();
+    await user.click(view.getByRole("textbox"));
+    await user.keyboard("{Enter}");
+    vitest.expect(view.stop).not.toHaveBeenCalled();
+    vitest.expect(view.send).toHaveBeenCalledOnce();
+    await user.click(stop);
+    vitest.expect(view.stop).toHaveBeenCalledOnce();
+    vitest.expect(view.send).toHaveBeenCalledOnce();
+    vitest.expect(view.getByRole("textbox")).toHaveProperty("value", "Hello");
+  },
+);
+
+vitest.test.each([true, false])(
+  "a paused workflow with a chat request shows only Send (active: %s)",
+  async (active) => {
+    const view = compose({
+      session: { status: "paused", active, pending_inputs: 1 },
+      value: "",
+    });
+    const send = view.getByRole("button", { name: "Send message" });
+    vitest.expect(view.getAllByRole("button")).toEqual([send]);
+    vitest.expect(send).toHaveProperty("disabled", true);
+    const user = userEvent.setup();
+    await user.type(view.getByRole("textbox"), "Reply");
+    await user.click(send);
     vitest.expect(view.send).toHaveBeenCalledOnce();
     vitest.expect(view.stop).not.toHaveBeenCalled();
+  },
+);
+
+vitest.test(
+  "Stop stays available with an empty draft and an open chat request",
+  async () => {
+    const view = compose({
+      value: "",
+      session: { status: "running", active: true, pending_inputs: 1 },
+    });
+    const stop = view.getByRole("button", { name: "Stop workflow" });
+    vitest.expect(view.getAllByRole("button")).toEqual([stop]);
+    vitest.expect(stop).toHaveProperty("disabled", false);
+    await userEvent.setup().click(stop);
+    vitest.expect(view.stop).toHaveBeenCalledOnce();
+    vitest.expect(view.send).not.toHaveBeenCalled();
   },
 );
 
@@ -323,7 +365,7 @@ vitest.test.each([{ enabled: false }, { busy: true }])(
 );
 
 vitest.test.each(["stop", "send"] as const)(
-  "%s disables the single composer action while in flight",
+  "%s disables composer actions while in flight",
   async (activity) => {
     let finish: () => void = () => {};
     const callback = vitest.vi.fn(
@@ -333,30 +375,29 @@ vitest.test.each(["stop", "send"] as const)(
         }),
     );
     const view = compose({
-      session: { status: "running", active: true, pending_inputs: 0 },
-      value: activity === "stop" ? "" : "Hello",
+      session: { status: "running", active: true, pending_inputs: 1 },
       [activity]: callback,
     });
-    const control = view.getByRole("button");
+    const control = view.getByRole("button", { name: "Stop workflow" });
+    const draft = view.getByRole("textbox");
+    if (activity === "send") fireEvent.keyDown(draft, { key: "Enter" });
     fireEvent.click(control);
     fireEvent.click(control);
-    fireEvent.submit(view.getByRole("textbox").closest("form")!);
+    fireEvent.submit(draft.closest("form")!);
     vitest.expect(callback).toHaveBeenCalledOnce();
     vitest
       .expect(view[activity === "stop" ? "send" : "stop"])
       .not.toHaveBeenCalled();
     vitest.expect(control).toHaveProperty("disabled", true);
-    vitest.expect(view.getAllByRole("button")).toHaveLength(1);
+    vitest.expect(view.getAllByRole("button")).toEqual([control]);
     await act(async () => finish());
     vitest.expect(control).toHaveProperty("disabled", false);
-    vitest
-      .expect(view.getByRole("textbox"))
-      .toHaveProperty("value", activity === "stop" ? "" : "Hello");
+    vitest.expect(view.getByRole("textbox")).toHaveProperty("value", "Hello");
   },
 );
 
 vitest.test(
-  "the right-most control switches between stop and send as the draft changes",
+  "typing a steering draft does not change the Stop button",
   async () => {
     const view = compose({
       value: "",
@@ -367,15 +408,11 @@ vitest.test(
     const user = userEvent.setup();
     await user.type(view.getByRole("textbox"), "Steer the workflow");
     vitest
-      .expect(view.getByRole("button", { name: "Send message" }))
-      .toBe(control);
-    vitest
-      .expect(view.queryByRole("button", { name: "Stop workflow" }))
-      .toBeNull();
-    await user.clear(view.getByRole("textbox"));
-    vitest
       .expect(view.getByRole("button", { name: "Stop workflow" }))
       .toBe(control);
+    vitest
+      .expect(view.queryByRole("button", { name: "Send message" }))
+      .toBeNull();
     vitest.expect(control.parentElement?.lastElementChild).toBe(control);
     await user.click(control);
     vitest.expect(view.stop).toHaveBeenCalledOnce();
@@ -387,12 +424,14 @@ vitest.test.each(["", "Saved instruction"])(
   "a cancelled workflow can start without submitting draft %j",
   async (value) => {
     const view = compose({
-      ready: false,
+      ready: true,
       value,
-      session: { status: "cancelled", active: false, pending_inputs: 0 },
+      session: { status: "cancelled", active: false, pending_inputs: 1 },
     });
     const button = view.getByRole("button", { name: "Start workflow" });
     vitest.expect(button.querySelector("svg path")).not.toBeNull();
+    fireEvent.keyDown(view.getByRole("textbox"), { key: "Enter" });
+    vitest.expect(view.resume).not.toHaveBeenCalled();
     await userEvent.setup().click(button);
     vitest.expect(view.resume).toHaveBeenCalledOnce();
     vitest.expect(view.send).not.toHaveBeenCalled();
@@ -401,14 +440,14 @@ vitest.test.each(["", "Saved instruction"])(
   },
 );
 
-vitest.test(
-  "a paused workflow awaiting a decision offers review instead of stopping",
-  async () => {
+vitest.test.each([true, false])(
+  "a paused workflow awaiting a decision offers Review (active: %s)",
+  async (active) => {
     const view = compose({
       ready: false,
       value: "",
       pendingCount: 1,
-      session: { status: "paused", active: false, pending_inputs: 1 },
+      session: { status: "paused", active, pending_inputs: 1 },
     });
     const button = view.getByRole("button", { name: "Review pending input" });
     vitest.expect(button.querySelector("svg path")).not.toBeNull();
@@ -437,14 +476,13 @@ vitest.test.each([
   { status: "stopping", active: true, pending_inputs: 0 },
   { status: "completed", active: false, pending_inputs: 0 },
   { status: "failed", active: false, pending_inputs: 0 },
-  { status: "cancelled", active: false, pending_inputs: 1 },
-  { status: "paused", active: false, pending_inputs: 1 },
 ])(
-  "unavailable workflow state %j cannot trigger an action",
+  "unavailable workflow state %j cannot send even if a request is still shown",
   async (session) => {
-    const view = compose({ ready: false, session });
+    const view = compose({ ready: true, session });
     vitest.expect(view.getByRole("button")).toHaveProperty("disabled", true);
     await userEvent.setup().click(view.getByRole("button"));
+    fireEvent.keyDown(view.getByRole("textbox"), { key: "Enter" });
     vitest.expect(view.send).not.toHaveBeenCalled();
     vitest.expect(view.stop).not.toHaveBeenCalled();
     vitest.expect(view.resume).not.toHaveBeenCalled();

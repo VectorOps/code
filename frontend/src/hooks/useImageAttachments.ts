@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as chat from "../models/chat-input";
+import { prepareImage } from "../models/image-preparation";
+import { legacyImageBytes } from "../models/image-limits";
 
 type Draft = { images: chat.ImageAttachment[]; error: string };
 const emptyDraft: Draft = { images: [], error: "" };
 
-export function useImageAttachments(scope: string) {
+export function useImageAttachments(
+  scope: string,
+  maxBytes = legacyImageBytes,
+) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const latest = useRef(drafts);
   const pending = useRef(new Map<string, AbortController>());
@@ -47,16 +52,15 @@ export function useImageAttachments(scope: string) {
       const id = images[index].id;
       const controller = new AbortController();
       pending.current.set(id, controller);
-      void chat
-        .readImage(file, controller.signal)
+      void prepareImage(file, controller.signal, maxBytes)
         .then(
-          (image) => {
+          ({ image, optimized }) => {
             if (controller.signal.aborted) return;
             update(scope, (draft) => ({
               ...draft,
               images: draft.images.map((item) =>
                 item.id === id
-                  ? { id, name: item.name, state: "ready", image }
+                  ? { id, name: item.name, state: "ready", image, optimized }
                   : item,
               ),
             }));

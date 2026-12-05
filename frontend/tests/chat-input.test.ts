@@ -1,6 +1,7 @@
 import * as vitest from "vitest";
 import * as chat from "../src/models/chat-input";
 import { inputResponse, type InputRequest } from "../src/models/runner";
+import * as limits from "../src/models/image-limits";
 
 const image: chat.ImageInput = {
   type: "image",
@@ -180,7 +181,77 @@ vitest.test("history previews accept only bounded inline images", () => {
     { ...image, mime_type: "image/svg+xml" },
     { ...image, data: "data:image/png;base64,cG5n" },
     { ...image, data: "bad" },
-    { ...image, data: "a".repeat(1048580) },
+    { ...image, data: "a".repeat((4 * limits.maximumImageBytes) / 3 + 4) },
+    { ...image, data: "a===" },
+    { ...image, data: "aaaa\n" },
   ])
     vitest.expect(chat.messageImages({ content: [invalid] })).toEqual([]);
 });
+
+vitest.test(
+  "larger history previews remain visible regardless of the upload preference",
+  () => {
+    const large = {
+      ...image,
+      data: "a".repeat((4 * limits.maximumImageBytes) / 3),
+    };
+    vitest.expect(chat.messageImages({ content: [large] })).toEqual([large]);
+  },
+);
+
+vitest.test(
+  "message limits account for combined base64, JSON, and UTF-8 text",
+  () => {
+    const large = {
+      ...image,
+      data: "a".repeat((4 * limits.maximumImageBytes) / 3),
+    };
+    vitest
+      .expect(chat.messageError("", [{ ...attachment, image: large }]))
+      .toBe("");
+    vitest
+      .expect(
+        chat.messageError(
+          "",
+          [{ ...attachment, image: large }],
+          undefined,
+          65536,
+        ),
+      )
+      .toMatch(/Remove and reattach/);
+    vitest
+      .expect(() => chat.chatMessage("", [large, large]))
+      .toThrow(/combined message/);
+    const near = {
+      ...image,
+      data: "a".repeat(limits.maximumMessageBytes - 200000),
+    };
+    vitest
+      .expect(() => chat.chatMessage("a".repeat(65536), [near]))
+      .not.toThrow();
+    vitest
+      .expect(() => chat.chatMessage("😀".repeat(65536), [near]))
+      .toThrow(/combined message/);
+  },
+);
+
+vitest.test(
+  "advertised input contracts bound optimization, including legacy requests",
+  () => {
+    vitest.expect(limits.requestImageBytes(undefined)).toBe(786432);
+    for (const [max_image_bytes, expected] of [
+      [786432, 786432],
+      [3145728, 3145728],
+      [99999999, 3145728],
+      [-1, 786432],
+    ]) {
+      vitest
+        .expect(
+          limits.requestImageBytes({
+            max_image_bytes,
+          }),
+        )
+        .toBe(expected);
+    }
+  },
+);

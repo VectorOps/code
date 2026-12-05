@@ -11,7 +11,118 @@ export type StepView = ReturnType<typeof activity> & {
   input: Record<string, Json>;
   toolCall?: Json;
   processCommand?: Json;
+  agentInput?: AgentInput & { position: number };
 };
+
+type AgentInput =
+  | { kind: "user" }
+  | { kind: "task"; label: string; payload?: Json }
+  | { kind: "results"; results: WorkerResult[] };
+
+type WorkerResult = {
+  label: string;
+  status: "Succeeded" | "Failed" | "Cancelled" | "Unavailable";
+  summary?: string;
+  payload?: Json;
+};
+
+export function isAgentReceiver(step: StepView): boolean {
+  return ["agent.input", "agent.drain", "agent.receive"].includes(step.kind);
+}
+
+export function receivedAgentInput(
+  step: StepView,
+  position: number,
+  byId: ReadonlyMap<string, StepView>,
+  label: (id: string) => string,
+): StepView | undefined {
+  if (step.state !== "completed") return;
+  const result = object(step.output);
+  if (step.kind === "agent.input" && result.kind === "user") {
+    const message = result.message;
+    if (!Array.isArray(object(message).content)) return;
+    return {
+      ...step,
+      output: message,
+      message: messageText(message),
+      input: { ...object(step.input.human), request_type: "chat.message.v1" },
+      agentInput: { kind: "user", position },
+    };
+  }
+  if (step.kind === "agent.receive" && typeof step.output === "string") {
+    const send = byId.get(step.output);
+    return {
+      ...step,
+      agentInput: {
+        kind: "task",
+        position,
+        label: label(step.workflow),
+        payload:
+          send?.kind === "agent.send" && send.input.agent_id === step.workflow
+            ? send.input.input
+            : undefined,
+      },
+    };
+  }
+  const refs =
+    step.kind === "agent.drain" && Array.isArray(step.output)
+      ? step.output
+      : step.kind === "agent.input" && result.kind === "agent"
+        ? [result.event]
+        : [];
+  if (refs.length)
+    return {
+      ...step,
+      agentInput: {
+        kind: "results",
+        position,
+        results: refs.map((ref) => workerResult(ref, byId, label)),
+      },
+    };
+}
+
+function workerResult(
+  value: Json | undefined,
+  byId: ReadonlyMap<string, StepView>,
+  workerLabel: (id: string) => string,
+): WorkerResult {
+  const ref = object(value);
+  const agentId = text(ref.agent_id);
+  const label = workerLabel(agentId);
+  const completion = byId.get(text(ref.completion_step_id));
+  if (agentId && completion?.workflow === agentId) {
+    if (
+      completion.kind === "agent.reply" &&
+      completion.state === "completed" &&
+      completion.input.result !== undefined
+    )
+      return { label, status: "Succeeded", payload: completion.input.result };
+    if (completion.kind === "workflow.complete") {
+      if (completion.state === "cancelled")
+        return { label, status: "Cancelled", summary: "Worker stopped." };
+      if (completion.state === "failed")
+        return {
+          label,
+          status: "Failed",
+          summary:
+            ref.turn_id === null
+              ? "Worker failed."
+              : "Worker failed before replying.",
+        };
+      if (completion.state === "completed")
+        return {
+          label,
+          status: "Failed",
+          summary: "Worker exited without replying.",
+        };
+    }
+  }
+  return {
+    label,
+    status: "Unavailable",
+    summary: "Worker result is not available in this history.",
+  };
+}
 
 type HistoryIndex = {
   calls: Map<HistoryItem, Json>;
@@ -146,10 +257,11 @@ function parseToolPayload(output: Json | undefined): Json | undefined {
 
 export function isUserResponse(step: StepView): boolean {
   return (
-    step.kind === "mailbox.input" &&
-    step.state === "completed" &&
-    (step.input.request_type === "chat.message.v1" ||
-      step.input.channel === "user.message")
+    step.agentInput?.kind === "user" ||
+    (step.kind === "mailbox.input" &&
+      step.state === "completed" &&
+      (step.input.request_type === "chat.message.v1" ||
+        step.input.channel === "user.message"))
   );
 }
 

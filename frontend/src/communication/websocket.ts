@@ -91,6 +91,13 @@ export class RunnerConnection {
     if (!this.authenticated || this.socket?.readyState !== WebSocket.OPEN)
       return Promise.reject(new Error("Not connected"));
     const id = crypto.randomUUID();
+    const packet = JSON.stringify({ kind: "request", id, method, params });
+    if (new TextEncoder().encode(packet).byteLength > 8 * 1024 * 1024)
+      return Promise.reject(
+        new Error(
+          "Request exceeds the 8 MiB transport limit. Remove an attachment or reduce its size.",
+        ),
+      );
     return new Promise<T>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id);
@@ -105,9 +112,7 @@ export class RunnerConnection {
         reject,
         timeout,
       });
-      this.socket!.send(
-        JSON.stringify({ kind: "request", id, method, params }),
-      );
+      this.socket!.send(packet);
     });
   }
 

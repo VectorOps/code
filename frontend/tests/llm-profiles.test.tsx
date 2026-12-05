@@ -105,7 +105,7 @@ vitest.test(
           (option) => option.textContent,
         ),
       )
-      .toEqual(["Shared settings", "custom.name", "strong"]);
+      .toEqual(["Shared settings", "custom.name", "medium", "strong", "weak"]);
     await user.selectOptions(target, "profile:strong");
     vitest
       .expect(view.getByLabelText("Model"))
@@ -449,19 +449,74 @@ vitest.test.each([null, "malformed", { profiles: [] }])(
 );
 
 vitest.test(
-  "missing configuration offers shared fields without implicit profiles",
+  "missing configuration offers shared fields and all built-in profile editors without writes",
   async () => {
     const connection = new Connection();
     connection.value = null;
     connection.exists = false;
-    const { view } = await open(connection);
+    const { view, user } = await open(connection);
     vitest.expect(view.getByText("No configured LLM settings.")).toBeTruthy();
     vitest.expect(view.queryByRole("alert")).toBeNull();
     vitest
       .expect(
         view.getByLabelText("Edit settings for").querySelectorAll("option"),
       )
-      .toHaveLength(1);
+      .toHaveLength(4);
+    for (const profile of ["strong", "medium", "weak"]) {
+      await user.selectOptions(
+        view.getByLabelText("Edit settings for"),
+        `profile:${profile}`,
+      );
+      vitest.expect(view.getByLabelText("Model")).toHaveProperty("value", "");
+      vitest.expect(view.queryByRole("alert")).toBeNull();
+    }
+    vitest.expect(connection.write).not.toHaveBeenCalled();
+    vitest.expect(connection.reset).not.toHaveBeenCalled();
+  },
+);
+
+vitest.test.each(["strong", "medium", "weak"])(
+  "can configure the previously absent %s model and reset it without losing selection",
+  async (profile) => {
+    const connection = new Connection();
+    connection.value = { model: "example/default" };
+    const { view, user } = await open(connection);
+    const target = view.getByLabelText("Edit settings for");
+    await user.selectOptions(target, `profile:${profile}`);
+    vitest.expect(view.getByLabelText("Model")).toHaveProperty("value", "");
+    vitest
+      .expect(view.getByText(/Unset fields inherit shared settings/))
+      .toBeTruthy();
+    await user.type(view.getByLabelText("Model"), `example/${profile}`);
+    await user.click(
+      testing
+        .within(view.getByRole("group", { name: "Model override lifetime" }))
+        .getByRole("radio", { name: "Workspace" }),
+    );
+    connection.value = {
+      model: "example/default",
+      profiles: { [profile]: { model: `example/${profile}` } },
+    };
+    await user.click(view.getByRole("button", { name: "Apply model" }));
+    await view.findByText("Model applied as a permanent override.");
+    vitest.expect(connection.write).toHaveBeenCalledExactlyOnceWith({
+      name: `components.llm.profiles.${profile}.model`,
+      value: `example/${profile}`,
+      permanent: true,
+    });
+    vitest.expect(target).toHaveProperty("value", `profile:${profile}`);
+    vitest
+      .expect(view.getByLabelText("Model"))
+      .toHaveProperty("value", `example/${profile}`);
+
+    connection.value = { model: "example/default" };
+    await user.click(view.getByRole("button", { name: "Reset model to TOML" }));
+    await view.findByText("Model reset to startup TOML.");
+    vitest.expect(connection.reset).toHaveBeenCalledExactlyOnceWith({
+      name: `components.llm.profiles.${profile}.model`,
+    });
+    vitest.expect(target).toHaveProperty("value", `profile:${profile}`);
+    vitest.expect(view.getByLabelText("Model")).toHaveProperty("value", "");
   },
 );
 

@@ -2,6 +2,7 @@ import * as React from "react";
 import { ConfigurationApi } from "../communication/configuration-api";
 import type { RunnerApi } from "../communication/runner-api";
 import { SettingsIcon } from "../components/SettingsIcon";
+import { ToolSafetySettings } from "../components/ToolSafetySettings";
 import type { Json } from "../models/json";
 import type { ToolRule, ToolRuleInput, ToolRuleScope } from "../models/runner";
 
@@ -301,6 +302,7 @@ export function ToolPermissions({
           </div>
         </form>
       </details>
+      {scope.scope === "workspace" && <ToolSafetySettings api={api} />}
     </div>
   );
 }

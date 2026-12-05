@@ -7,6 +7,44 @@
   .assistant-step {
     @apply my-4 flow-root py-2 text-[0.9375rem] leading-6 text-neutral-900;
   }
+  .agent-input-step {
+    @apply my-1 border-l-2 border-neutral-200 pl-3 text-neutral-700;
+  }
+  .agent-input-layout {
+    @apply flex items-start gap-2;
+  }
+  .agent-input-rows {
+    @apply min-w-0 flex-1;
+  }
+  .agent-input-rows > details {
+    @apply py-0.5;
+  }
+  .agent-input-rows > details > summary {
+    @apply rounded px-1;
+  }
+  .agent-input-rows > details > summary:hover {
+    @apply bg-neutral-100;
+  }
+  .agent-input-heading {
+    @apply inline-flex min-w-0 items-baseline gap-2 align-middle;
+    width: calc(100% - 1.25rem);
+  }
+  .agent-input-label {
+    @apply truncate;
+  }
+  .agent-input-preview {
+    @apply truncate font-normal text-neutral-600;
+  }
+  .agent-input-rows > details[open] .agent-input-preview {
+    display: none;
+  }
+  .agent-input-payload {
+    @apply my-1 ml-5 border-l border-neutral-200 pl-3 py-1 text-sm text-neutral-900;
+    overflow-wrap: anywhere;
+  }
+  .agent-result-status {
+    @apply shrink-0 text-xs text-neutral-600;
+  }
   .assistant-controls {
     @apply float-right ml-3 flex items-center gap-2 text-xs text-neutral-500;
   }

@@ -17,6 +17,8 @@ type LlmSettingDefinition = SettingDefinition & {
   section?: "summary" | "advanced";
 };
 
+const builtinProfiles: readonly string[] = ["strong", "medium", "weak"];
+
 const fields = [
   { name: "model", label: "Model", placeholder: "provider/model" },
   {
@@ -218,7 +220,10 @@ export function LlmProfiles({ api: runner }: { api: RunnerApi }) {
     setSnapshot(next);
     const catalog = object(object(next.value).profiles);
     setProfile((current) =>
-      current !== null && Object.hasOwn(catalog, current) ? current : null,
+      current !== null &&
+      (builtinProfiles.includes(current) || Object.hasOwn(catalog, current))
+        ? current
+        : null,
     );
   }
 
@@ -274,7 +279,9 @@ export function LlmProfiles({ api: runner }: { api: RunnerApi }) {
 
   const values = object(snapshot?.value);
   const catalog = object(values.profiles);
-  const profiles = Object.keys(catalog).sort();
+  const profiles = [
+    ...new Set([...builtinProfiles, ...Object.keys(catalog)]),
+  ].sort();
   const target =
     profile === null
       ? snapshot?.exists

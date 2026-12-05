@@ -2,6 +2,7 @@ import * as React from "react";
 import { AppearanceControl } from "../components/Appearance";
 import { SessionVisibilitySettings } from "../components/SessionVisibilitySettings";
 import { DebugSettings } from "../components/DesktopSettings";
+import { ImageSettings } from "../components/ImageSettings";
 import type { RunnerApi } from "../communication/runner-api";
 import type { ConnectionSettings, Workflow } from "../models/runner";
 import { Authentication } from "./Authentication";
@@ -166,6 +167,7 @@ export function Settings({
                   change={onHistoryLimitsChange}
                 />
               )}
+              <ImageSettings />
             </>
           ) : !connected || !api ? (
             <p role="status">Runner disconnected.</p>

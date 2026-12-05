@@ -54,6 +54,11 @@ async def test_defaults_persistence_and_concurrent_field_updates(
         {"debug_mode": True},
         {"debug_enabled": True},
         {"development": True},
+        {"image_max_bytes": True},
+        {"image_max_bytes": 65535},
+        {"image_max_bytes": 3145729},
+        {"image_max_bytes": 65536.5},
+        {"image_max_bytes": None},
     ],
 )
 async def test_invalid_updates_do_not_overwrite_settings(
@@ -178,4 +183,17 @@ async def test_existing_settings_files_default_to_auto(tmp_path: Path) -> None:
     )
     assert result.debug_mode == "auto"
     assert result.debug_enabled is True
+    assert result.image_max_bytes == 2 * 1024 * 1024
     assert path.read_text() == '{"appearance":"dark"}'
+
+
+@pytest.mark.parametrize("size", [65536, 1048576, 3145728])
+async def test_image_limit_persists(tmp_path: Path, size: int) -> None:
+    path = tmp_path / "desktop-settings.json"
+    await settings.Store(path).dispatch(
+        "desktop.settings.update", {"image_max_bytes": size}
+    )
+    result = settings.Snapshot.model_validate(
+        await settings.Store(path).dispatch("desktop.settings.get", {})
+    )
+    assert result.image_max_bytes == size

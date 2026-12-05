@@ -3,7 +3,13 @@ import { messageText } from "./activity";
 import type { HistoryItem, InputRequest, WorkflowState } from "./runner";
 import { resolveDisplay } from "./workflow-display";
 import { isChatRequest } from "./runner";
-import { stepView, toolDescription, type StepView } from "./steps";
+import {
+  isAgentReceiver,
+  receivedAgentInput,
+  stepView,
+  toolDescription,
+  type StepView,
+} from "./steps";
 
 export type WorkflowNode = {
   id: string;
@@ -75,6 +81,9 @@ export function workflowTree(
 ) {
   const nodes = new Map<string, WorkflowNode>();
   const calls = new Map<string, Launch[]>();
+  const byId = new Map<string, StepView>();
+  const sentTasks = new Map<string, string>();
+  const receivedTasks = new Map<string, string>();
   const pendingSteps = new Set(pending.map((request) => request.request_id));
   function node(id: string): WorkflowNode {
     let value = nodes.get(id);
@@ -93,7 +102,14 @@ export function workflowTree(
   }
   for (const item of [...history].sort((a, b) => a.position - b.position)) {
     const step = stepView(item, history);
+    byId.set(step.id, step);
     const owner = node(step.workflow);
+    if (step.state === "completed") {
+      if (step.kind === "agent.send")
+        sentTasks.set(text(step.input.agent_id), step.id);
+      if (step.kind === "agent.receive" && typeof step.output === "string")
+        receivedTasks.set(step.workflow, step.output);
+    }
     if (step.kind === "mailbox.drain" && step.state === "completed") {
       const messages = step.outcome.result;
       if (Array.isArray(messages))
@@ -160,13 +176,13 @@ export function workflowTree(
         continue;
       }
     }
-    if (step.kind !== "mailbox.drain") owner.entries.push(step);
+    owner.entries.push(step);
     if (step.kind === "workflow.complete")
       owner.status = step.state === "failed" ? "Failed" : "Completed";
   }
   for (const request of pending)
     node(request.workflow_id || "").requests.push(request);
-  for (const value of nodes.values())
+  for (const value of nodes.values()) {
     if (value.workflow)
       value.label = resolveDisplay(
         value.workflow,
@@ -174,6 +190,54 @@ export function workflowTree(
         undefined,
         text(value.spawn?.operation.description),
       ).label;
+  }
+  const label = (id: string) =>
+    nodes.get(id)?.label ?? resolveDisplay(states[id], "Worker").label;
+  for (const value of nodes.values()) {
+    const head = value.entries.at(-1);
+    const sent = sentTasks.get(value.id);
+    if (
+      value.status === "Unfinished" &&
+      head &&
+      !("entries" in head) &&
+      head.kind === "agent.receive" &&
+      head.input.slot === "tasks" &&
+      head.state === "pending" &&
+      (!sent || receivedTasks.get(value.id) === sent)
+    )
+      value.status = "Waiting for task";
+    const delivered = new Set<string>();
+    value.entries = value.entries.flatMap((entry) => {
+      const anchor = "entries" in entry ? entry.spawn : entry;
+      if (!anchor || anchor.input.steering === true) return [entry];
+      const raw = object(anchor.item.step);
+      const deliveries = Array.isArray(raw.deliveries)
+        ? [...raw.deliveries]
+        : [];
+      if (anchor.kind === "workflow.resume")
+        deliveries.push(anchor.operation.step_id);
+      if (isAgentReceiver(anchor) && raw.deferred_delivery !== true)
+        deliveries.unshift(anchor.id);
+      const messages: StepView[] = [];
+      for (const id of deliveries) {
+        if (typeof id !== "string" || delivered.has(id)) continue;
+        const step = byId.get(id);
+        if (!step || step.workflow !== value.id || !isAgentReceiver(step))
+          continue;
+        const message = receivedAgentInput(
+          step,
+          anchor.item.position,
+          byId,
+          label,
+        );
+        if (message) {
+          delivered.add(id);
+          messages.push(message);
+        }
+      }
+      return anchor.kind === "mailbox.drain" ? messages : [entry, ...messages];
+    });
+  }
   return [...nodes.values()].filter((value) => !value.parent);
 }
 

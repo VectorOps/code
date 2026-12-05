@@ -78,6 +78,8 @@ def launch(
                 text_select=True,
                 js_api=OAuthBridge(assets.origin),
             )
+            if window is None:
+                return
             if worker is None:
                 webview.start(icon=icon)
             else:

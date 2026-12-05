@@ -22,6 +22,8 @@ import { DeleteWorkflow } from "../components/DeleteWorkflow";
 import { WorktreeLabel } from "../components/Worktrees";
 import { useConversationScroll } from "../hooks/useConversationScroll";
 import { useImageAttachments } from "../hooks/useImageAttachments";
+import { useDesktopSettings } from "../components/DesktopSettings";
+import { requestImageBytes } from "../models/image-limits";
 import * as chatInput from "../models/chat-input";
 import type { PromptHistoryApi } from "../communication/prompt-history";
 import type { FileSearchApi } from "../communication/file-search";
@@ -47,7 +49,7 @@ type Inspector =
 
 type ComposerEdit = Omit<ComposerMode, "id" | "error" | "cancel"> & {
   value: string;
-  allowImages?: boolean;
+  imageLimit?: number;
   submit: (
     value: string,
     images: readonly chatInput.ImageInput[],
@@ -217,6 +219,7 @@ function WorkspaceContent({
   const scope = `${endpoint}/${selected}`;
   const edit = edits.filter((item) => item.scope === scope).at(-1);
   const draft = edit?.value ?? drafts[scope] ?? "";
+  const { value: desktopSettings } = useDesktopSettings();
   const conversationHistory = React.useMemo(
     () => (execution ? selectedHistory(history, execution) : history),
     [history, execution],
@@ -252,7 +255,12 @@ function WorkspaceContent({
     protected: inspector !== null,
   });
   const chat = chatRequests.length === 1 ? chatRequests[0] : undefined;
-  const attachments = useImageAttachments(edit?.id ?? scope);
+  const imageLimit = edit ? edit.imageLimit : requestImageBytes(chat?.payload);
+  const imageMaxBytes = Math.min(
+    desktopSettings.image_max_bytes,
+    imageLimit ?? Infinity,
+  );
+  const attachments = useImageAttachments(edit?.id ?? scope, imageMaxBytes);
   const { discard, seed } = attachments;
   React.useEffect(() => {
     const expired = edits.filter((item) => item.scope !== scope);
@@ -265,12 +273,13 @@ function WorkspaceContent({
     draft,
     attachments.images,
     edit
-      ? edit.allowImages
+      ? edit.imageLimit
         ? "chat.message.v1"
         : "text"
       : chat
         ? (chat.request_type ?? "text")
         : undefined,
+    edit ? imageLimit : imageMaxBytes,
   );
   const steeringError =
     !edit && canSteer && attachments.images.length
@@ -361,7 +370,9 @@ function WorkspaceContent({
           progressLabel: "Submitting…",
           allowEmpty: !isChat && step.input.response_type !== "json",
           value: steps.inputEditValue(step),
-          allowImages: isChat,
+          imageLimit: isChat
+            ? requestImageBytes(step.input.payload)
+            : undefined,
           submit: async (value, images) => {
             const response = steps.editedInputResponse(step, value, images);
             if (
@@ -797,10 +808,11 @@ function WorkspaceContent({
           mode={edit && { ...edit, cancel: () => popEdit(edit.id) }}
           value={draft}
           images={attachments.images}
-          attach={!edit || edit.allowImages ? attachments.add : undefined}
+          attach={!edit || edit.imageLimit ? attachments.add : undefined}
           removeImage={(id) => attachments.remove([id])}
           attachmentError={attachments.error}
           messageError={steeringError}
+          imageMaxBytes={imageMaxBytes}
           change={(value) => {
             if (edit) updateEdit(edit.id, { value, error: "" });
             else setDrafts((values) => ({ ...values, [scope]: value }));

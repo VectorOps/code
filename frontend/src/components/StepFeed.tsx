@@ -1,5 +1,6 @@
 import * as React from "react";
 import type { HistoryItem, InputRequest } from "../models/runner";
+import { object, text } from "../models/json";
 import * as workflows from "../models/workflow-tree";
 import type { WorkflowNode } from "../models/workflow-tree";
 import {
@@ -15,6 +16,7 @@ import * as feedState from "./FeedState";
 import { FocusRegion } from "../focus/FocusProvider";
 import { StepBranchControls } from "./StepBranchControls";
 import { WorktreeLabel } from "./Worktrees";
+import { StatusIcon } from "./StatusIcon";
 import * as presentation from "../models/workflow-display";
 import { toolDescription, type StepView } from "../models/steps";
 import { useDebug } from "./Diagnostics";
@@ -59,6 +61,16 @@ function InlineDecision({
   );
 }
 
+function workflowFailureMessages(node: WorkflowNode): string[] {
+  return node.entries.flatMap((entry) => {
+    if ("entries" in entry) return workflowFailureMessages(entry);
+    if (presentation.displayKind(entry) !== "status") return [];
+    return [
+      text(object(entry.outcome.error).message) || `${node.label} failed.`,
+    ];
+  });
+}
+
 function WorkflowBranch({
   node,
   registry,
@@ -82,71 +94,93 @@ function WorkflowBranch({
   );
   const [expanded, setExpanded] = feedState.useFeedExpansion(
     node.id,
-    requests.length > 0,
+    !display.hidden && requests.length > 0,
   );
   const signature = requests.map((request) => request.request_id).join("/");
   React.useEffect(() => {
-    if (signature) setExpanded(true);
-  }, [signature, setExpanded]);
+    if (!display.hidden && signature) setExpanded(true);
+  }, [display.hidden, signature, setExpanded]);
   const running = active && node.status === "Unfinished";
   const launchFailed = launch && toolDescription(launch).failed;
+  const status = requests.length
+    ? "needs input"
+    : launchFailed
+      ? "failed"
+      : running
+        ? "running"
+        : node.status === "Unfinished"
+          ? "unknown"
+          : node.status.toLowerCase();
   const worktreeId = workflows.workflowWorktree(node, actions.worktreeId);
+  const attributes = {
+    className: "workflow-branch feed-item",
+    "data-history-position": node.spawn?.item.position,
+    "data-history-key": `workflow:${node.id}`,
+  };
+  const failures = display.hidden ? workflowFailureMessages(node) : [];
+  const Header = display.hidden ? "div" : "summary";
+  const header = (
+    <Header className="workflow-branch-header" style={displayStyle(display)}>
+      <span>
+        {node.label}
+        {worktreeId && <WorktreeLabel id={worktreeId} />}
+      </span>
+      {status !== "completed" && (
+        <span className="workflow-status">
+          <StatusIcon
+            status={status}
+            label="Child workflow status"
+            description={
+              requests.length
+                ? `Input required (${requests.length})`
+                : status === "unknown"
+                  ? "No completion recorded"
+                  : status === "waiting for task"
+                    ? "Waiting for task"
+                    : undefined
+            }
+          />
+        </span>
+      )}
+      {failures.length > 0 && (
+        <span className="workflow-branch-failure">{failures.join(" · ")}</span>
+      )}
+      {launch && (
+        <button
+          type="button"
+          className="step-details-button workflow-launch-details"
+          aria-label="View launch details"
+          title="View launch details"
+          onClick={(event) => {
+            event.preventDefault();
+            actions.inspect(launch.id);
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5m0-8h.01" />
+          </svg>
+        </button>
+      )}
+    </Header>
+  );
+  if (display.hidden) return <div {...attributes}>{header}</div>;
   return (
     <details
-      className="workflow-branch feed-item"
-      data-history-position={node.spawn?.item.position}
-      data-history-key={`workflow:${node.id}`}
+      {...attributes}
       open={expanded}
-      onToggle={(event) => {
-        setExpanded(event.currentTarget.open);
-      }}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
-      <summary style={displayStyle(display)}>
-        <span>
-          {node.label}
-          {worktreeId && <WorktreeLabel id={worktreeId} />}
-        </span>
-        <span className="workflow-status">
-          {requests.length ? (
-            `Input required (${requests.length})`
-          ) : launchFailed ? (
-            "Failed"
-          ) : running ? (
-            <>
-              <span className="workflow-spinner" aria-hidden="true" />
-              Running
-            </>
-          ) : node.status === "Completed" ? null : (
-            node.status
-          )}
-        </span>
-        {launch && (
-          <button
-            type="button"
-            className="step-details-button workflow-launch-details"
-            aria-label="View launch details"
-            title="View launch details"
-            onClick={(event) => {
-              event.preventDefault();
-              actions.inspect(launch.id);
-            }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v5m0-8h.01" />
-            </svg>
-          </button>
-        )}
-      </summary>
+      {header}
       {expanded && (
         <>
           {node.spawn && (
@@ -195,7 +229,8 @@ function WorkflowContents({
         (!launches.has(entry.id) &&
           presentation.showsStep(display, entry) &&
           (entry.kind === "llm.tool" || registry.resolve(entry))) ||
-        node.requests.some((request) => request.request_id === entry.id),
+        (!entry.agentInput &&
+          node.requests.some((request) => request.request_id === entry.id)),
     );
   }, [node, registry, display]);
   const grouped = React.useMemo(
@@ -206,6 +241,15 @@ function WorkflowContents({
     () => workflows.workflowFailuresRecovered(node),
     [node],
   );
+  if (
+    node.parent &&
+    !display.hidden &&
+    !entries.length &&
+    !node.requests.length
+  )
+    return (
+      <p className="workflow-empty">No steps to show in the loaded history.</p>
+    );
   return (
     <>
       {grouped.map((entry) => {
@@ -239,12 +283,13 @@ function WorkflowContents({
                 entry.label,
                 display,
                 entry.label,
+                debug,
               )}
             />
           );
-        const request = node.requests.find(
-          (value) => value.request_id === entry.id,
-        );
+        const request = entry.agentInput
+          ? undefined
+          : node.requests.find((value) => value.request_id === entry.id);
         if (
           request &&
           !(
@@ -254,7 +299,7 @@ function WorkflowContents({
         ) {
           inline.add(request.request_id);
           return (
-            <React.Fragment key={entry.id}>
+            <React.Fragment key={`request:${entry.id}`}>
               <InlineDecision request={request} actions={actions} />
               <StepBranchControls step={entry} actions={actions} />
             </React.Fragment>
@@ -277,13 +322,16 @@ function WorkflowContents({
               mode={request ? "protected" : undefined}
               className={`feed-item${display.bgcolor ? " workflow-colored" : ""}`}
               style={displayStyle(display)}
-              data-history-position={entry.item.position}
+              data-history-position={
+                entry.agentInput?.position ?? entry.item.position
+              }
               data-history-key={entry.id}
               key={entry.id}
               id={request ? requestId(request) : undefined}
               tabIndex={request ? -1 : undefined}
             >
               {presentation.displayKind(entry) === "message" &&
+                (!entry.agentInput || entry.agentInput.kind === "user") &&
                 display.options.has("prefix_messages") && (
                   <div className="workflow-message-prefix">{display.label}</div>
                 )}
@@ -341,6 +389,7 @@ function FeedContents({
   projection,
   onReview,
 }: FeedProps) {
+  const debug = useDebug();
   const roots = React.useMemo(
     () => projection?.roots ?? workflows.workflowTree(history, actions.pending),
     [history, actions.pending, projection],
@@ -350,34 +399,54 @@ function FeedContents({
       request: InputRequest;
       path: string;
       node: WorkflowNode;
+      hidden: boolean;
     }[] = [];
-    function collect(node: WorkflowNode) {
+    function collect(
+      node: WorkflowNode,
+      parent?: presentation.WorkflowDisplay,
+    ) {
+      const display = presentation.resolveDisplay(
+        node.workflow,
+        node.label,
+        parent,
+        node.label,
+        debug,
+      );
       requests.push(
         ...node.requests.map((request) => ({
           request,
           path: workflows.workflowPath(node),
           node,
+          hidden: display.hidden,
         })),
       );
       node.entries.forEach((entry) => {
-        if ("entries" in entry) collect(entry);
+        if ("entries" in entry) collect(entry, display);
       });
     }
-    roots.forEach(collect);
+    roots.forEach((root) => collect(root));
     return requests;
-  }, [roots]);
+  }, [roots, debug]);
   const expand = feedState.useExpandWorkflows();
   const [reviewing, setReviewing] = React.useState<InputRequest | null>(null);
+  const [hiddenReview, setHiddenReview] = React.useState<string | null>(null);
   React.useLayoutEffect(() => {
     if (!reviewing) return;
     const target = document.getElementById(requestId(reviewing));
     if (!target) return;
     target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    target.scrollIntoView?.({ block: "center", behavior: "smooth" });
     setReviewing(null);
   }, [reviewing]);
-  function review(request: InputRequest, node: WorkflowNode) {
+  function review(request: InputRequest, node: WorkflowNode, hidden: boolean) {
     onReview?.();
+    if (hidden) {
+      const id = requestId(request);
+      setHiddenReview(id === hiddenReview ? null : id);
+      if (id !== hiddenReview) setReviewing(request);
+      return;
+    }
+    setHiddenReview(null);
     let ancestor: WorkflowNode | undefined = node;
     while (ancestor) {
       expand?.(ancestor.id, true);
@@ -393,15 +462,30 @@ function FeedContents({
           aria-label="Pending workflow decisions"
         >
           <strong role="status">Needs your input ({requests.length})</strong>
-          {requests.map(({ request, path, node }) => (
-            <div key={request.request_id}>
-              <span>
-                {request.channel}
-                <small>{path}</small>
-              </span>
-              <button onClick={() => review(request, node)}>Review</button>
-            </div>
-          ))}
+          {requests.map(({ request, path, node, hidden }) => {
+            const open = hidden && hiddenReview === requestId(request);
+            return (
+              <React.Fragment key={requestId(request)}>
+                <div>
+                  <span>
+                    {request.channel}
+                    <small>{path}</small>
+                  </span>
+                  <button
+                    aria-expanded={hidden ? open : undefined}
+                    onClick={() => review(request, node, hidden)}
+                  >
+                    {open ? "Close review" : "Review"}
+                  </button>
+                </div>
+                {open && (
+                  <section>
+                    <InlineDecision request={request} actions={actions} />
+                  </section>
+                )}
+              </React.Fragment>
+            );
+          })}
         </aside>
       )}
       {roots.map((node) => (
@@ -417,6 +501,7 @@ function FeedContents({
             node.label,
             undefined,
             node.label,
+            debug,
           )}
         />
       ))}

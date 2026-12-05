@@ -34,6 +34,9 @@ class Settings(pydantic.BaseModel):
     )
     history_limits: HistoryLimits = pydantic.Field(default_factory=HistoryLimits)
     debug_mode: Literal["auto", "on", "off"] = "auto"
+    image_max_bytes: int = pydantic.Field(
+        default=2 * 1024 * 1024, ge=64 * 1024, le=3 * 1024 * 1024
+    )
 
 
 class Snapshot(Settings):

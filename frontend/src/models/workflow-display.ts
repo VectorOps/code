@@ -23,15 +23,20 @@ export function resolveDisplay(
   fallback: string,
   parent?: WorkflowDisplay,
   labelOverride?: string,
+  showAll = false,
 ): WorkflowDisplay {
   const own = workflow?.presentation;
   const options = new Set([
     ...(parent?.options ?? []),
     ...(own?.options ?? []),
   ]);
-  const hidden = Boolean(
-    parent?.hidden || parent?.options.has("hide_subworkflows"),
-  );
+  const hidden =
+    !showAll &&
+    Boolean(parent?.hidden || parent?.options.has("hide_subworkflows"));
+  if (showAll) {
+    options.delete("llm_only");
+    options.delete("hide_subworkflows");
+  }
   const defaultLabel = (
     own?.short_name ||
     workflow?.name ||
@@ -60,6 +65,7 @@ export function displayKind(
   if (
     step.kind === "llm.generate" ||
     step.kind === "echo" ||
+    step.agentInput ||
     isUserResponse(step)
   )
     return "message";

@@ -207,7 +207,7 @@ test("feed prefixes and tints messages while enforcing runner visibility without
   expect(JSON.stringify(history)).toBe(original);
 });
 
-test("hidden descendants keep approvals and workflow failures accessible while suppressing messages", () => {
+test("hidden descendants are header-only and keep approvals and failures accessible", () => {
   const history = [
     item(1, "workflow.spawn"),
     item(2, "llm.generate", "child", "Hidden reply"),
@@ -223,6 +223,21 @@ test("hidden descendants keep approvals and workflow failures accessible while s
         kind: "failed",
         error: { message: "Workflow failed visibly" },
       },
+    },
+  });
+  history.push({
+    position: 5,
+    step: {
+      id: "hidden-tool",
+      workflow_id: "child",
+      operation: {
+        kind: "llm.tool",
+        input: {
+          tool_name: "read_file",
+          call: { name: "read_file", arguments: { path: "worker-notes.md" } },
+        },
+      },
+      outcome: { kind: "completed" },
     },
   });
   const pending: InputRequest[] = [
@@ -246,12 +261,61 @@ test("hidden descendants keep approvals and workflow failures accessible while s
   );
   expect(view.queryByText("Hidden reply")).toBeNull();
   expect(view.getByText("Workflow failed visibly")).toBeTruthy();
-  expect(view.getByRole("button", { name: "Review" })).toBeTruthy();
-  expect(view.getByText("ls")).toBeTruthy();
+  const header = view.container.querySelector(
+    '[data-history-key="workflow:child"]',
+  )!;
+  expect(header.tagName).toBe("DIV");
+  expect(header.querySelector("details, summary")).toBeNull();
+  expect(
+    within(header as HTMLElement)
+      .getByRole("img", { name: "Child workflow status: Input required (1)" })
+      .getAttribute("title"),
+  ).toBe("Child workflow status: Input required (1)");
+  expect(
+    within(header as HTMLElement).queryByText("Input required (1)"),
+  ).toBeNull();
+  const review = view.getByRole("button", { name: "Review" });
+  expect(view.queryByText("ls")).toBeNull();
+  fireEvent.click(review);
+  const decision = view.getByLabelText("Input required: tools.approval");
+  expect(document.activeElement).toBe(decision);
+  expect(header.contains(decision)).toBe(false);
+  expect(within(decision).getByText("ls")).toBeTruthy();
   expect(
     view.container.querySelector('[id="decision-execution-step-3"]'),
   ).toBeTruthy();
+  expect(view.queryByText(/worker-notes\.md/)).toBeNull();
+  expect(view.queryByText("Hidden reply")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Close review" }));
+  expect(view.queryByLabelText("Input required: tools.approval")).toBeNull();
 });
+
+test.each([
+  { active: true, status: "running", description: "running" },
+  { active: false, status: "unknown", description: "No completion recorded" },
+])(
+  "child workflow headers show a $status icon instead of status text",
+  ({ active, status, description }) => {
+    const view = render(
+      <StepFeed
+        history={[item(1, "workflow.spawn")]}
+        active={active}
+        registry={defaultStepRegistry}
+        actions={{
+          pending: [],
+          enabled: true,
+          inspect: vi.fn(),
+          reply: async () => true,
+        }}
+      />,
+    );
+    const icon = view.getByRole("img", {
+      name: `Child workflow status: ${description}`,
+    });
+    expect(icon.getAttribute("data-status")).toBe(status);
+    expect(view.queryByText(/Running|Unfinished/)).toBeNull();
+  },
+);
 
 test("child message prefixes use the child's name and color under inherited options", () => {
   const view = feed(
@@ -344,7 +408,9 @@ test("parallel agent and workflow launches render only as child rows with the co
   );
 
   expect(view.container.querySelectorAll(".tool-step")).toHaveLength(0);
-  expect(view.getAllByText("Running")).toHaveLength(2);
+  expect(
+    view.getAllByRole("img", { name: "Child workflow status: running" }),
+  ).toHaveLength(2);
   expect(
     view.getByText("Review projection").querySelector(".worktree-label"),
   ).toBeTruthy();
@@ -423,6 +489,9 @@ test("unspawned calls, approvals, and earlier failures keep their tool cards", (
     ),
   ).toEqual(["launch-1", "launch-2", "launch-3"]);
   expect(
-    view.getByText(args.description).closest("summary")?.textContent,
-  ).toContain("Failed");
+    within(view.getByText(args.description).closest("summary")!).getByRole(
+      "img",
+      { name: "Child workflow status: failed" },
+    ),
+  ).toBeTruthy();
 });

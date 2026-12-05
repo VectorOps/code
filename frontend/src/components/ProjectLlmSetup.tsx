@@ -6,15 +6,6 @@ import { useFocusBlocker } from "../focus/FocusProvider";
 import { object, text } from "../models/json";
 import "./project-llm-setup.css";
 
-const fields = [
-  { key: "default", profile: null, label: "Default model" },
-  { key: "strong", profile: "strong", label: "Strong model" },
-  { key: "medium", profile: "medium", label: "Medium model" },
-  { key: "weak", profile: "weak", label: "Weak model" },
-] as const;
-
-type Models = Record<(typeof fields)[number]["key"], string>;
-
 export function ProjectLlmSetup({
   connection,
   connected,
@@ -29,7 +20,6 @@ export function ProjectLlmSetup({
   const [prompt, setPrompt] = React.useState<{
     api: LlmSettingsApi;
     open: boolean;
-    models: Models;
   }>();
 
   React.useEffect(() => {
@@ -40,14 +30,11 @@ export function ProjectLlmSetup({
         if (!current || typeof snapshot?.exists !== "boolean") return;
         const settings = object(snapshot.value);
         const profiles = object(settings.profiles);
-        const models: Models = {
-          default: text(settings.model),
-          strong: text(object(profiles.strong).model),
-          medium: text(object(profiles.medium).model),
-          weak: text(object(profiles.weak).model),
-        };
-        const complete = fields.every(({ key }) => models[key].trim());
-        setPrompt({ api, open: !complete, models });
+        const hasModel = [
+          settings,
+          ...Object.values(profiles).map(object),
+        ].some((settings) => text(settings.model).trim());
+        setPrompt({ api, open: !hasModel });
       },
       () => {},
     );
@@ -60,7 +47,6 @@ export function ProjectLlmSetup({
   return (
     <SetupDialog
       api={api}
-      initialModels={prompt.models}
       connected={connected}
       dismiss={() => setPrompt({ ...prompt, open: false })}
     />
@@ -69,19 +55,17 @@ export function ProjectLlmSetup({
 
 function SetupDialog({
   api,
-  initialModels,
   connected,
   dismiss,
 }: {
   api: LlmSettingsApi;
-  initialModels: Models;
   connected: boolean;
   dismiss: () => void;
 }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const active = React.useRef(false);
   const id = React.useId();
-  const [models, setModels] = React.useState(initialModels);
+  const [model, setModel] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState("");
   useFocusBlocker(true, true);
@@ -97,19 +81,15 @@ function SetupDialog({
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !connected || !models.default.trim()) return;
+    if (saving || !connected || !model.trim()) return;
     setSaving(true);
     setError("");
     try {
-      for (const { key, profile } of fields) {
-        const model = models[key].trim() || models.default.trim();
-        await api.set(profile, "model", model, true);
-        if (!active.current) return;
-      }
-      dismiss();
+      await api.set(null, "model", model.trim(), true);
+      if (active.current) dismiss();
     } catch {
       if (active.current) {
-        setError("Could not save all the models. Please try again.");
+        setError("Could not save the default model. Please try again.");
         setSaving(false);
       }
     }
@@ -127,33 +107,30 @@ function SetupDialog({
       }}
       onKeyDown={(event) => event.stopPropagation()}
     >
-      <h2 id={`${id}-title`}>Set up LLM models</h2>
+      <h2 id={`${id}-title`}>Set up default model</h2>
       <p id={`${id}-description`}>
-        Enter a default model as <code>provider/model</code>. Leave any named
-        profile blank to copy the default model into it. All four models are
+        Enter a default model as <code>provider/model</code>. This choice is
         saved for this project only.
       </p>
       <form onSubmit={save}>
         <fieldset disabled={saving}>
-          <legend className="sr-only">Project models</legend>
-          {fields.map(({ key, label }) => (
-            <label key={key}>
-              {label}
-              <input
-                type="text"
-                autoFocus={key === "default"}
-                required={key === "default"}
-                placeholder={
-                  key === "default" ? "provider/model" : "Use default"
-                }
-                value={models[key]}
-                onChange={(event) =>
-                  setModels({ ...models, [key]: event.target.value })
-                }
-              />
-            </label>
-          ))}
+          <legend className="sr-only">Project model</legend>
+          <label>
+            Default model
+            <input
+              type="text"
+              autoFocus
+              required
+              placeholder="provider/model"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+            />
+          </label>
         </fieldset>
+        <p>
+          Configure strong, medium, and weak later in Settings → LLM profiles.
+          Until overridden, they inherit the default model.
+        </p>
         <p>
           Set up provider access separately in Settings → LLM authentication.
         </p>
@@ -176,9 +153,9 @@ function SetupDialog({
           </button>
           <button
             type="submit"
-            disabled={saving || !connected || !models.default.trim()}
+            disabled={saving || !connected || !model.trim()}
           >
-            {saving ? "Saving…" : "Save models"}
+            {saving ? "Saving…" : "Save model"}
           </button>
         </div>
       </form>

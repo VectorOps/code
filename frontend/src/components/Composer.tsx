@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { HistoryItem, Session } from "../models/runner";
 import * as chatInput from "../models/chat-input";
+import { imageSize, legacyImageBytes } from "../models/image-limits";
 import { ImageThumbnail } from "./ImageThumbnail";
 import { ComposerUsage } from "./ComposerUsage";
 import { PromptTextarea } from "./PromptTextarea";
@@ -28,20 +29,18 @@ export type ComposerMode = {
 function workflowActivity(
   selected: boolean,
   ready: boolean,
-  sendable: boolean,
   pendingCount: number,
   session?: WorkflowState,
 ): Activity {
   if (!selected) return "idle";
   if (session?.status === "stopping") return "stop";
-  if (ready && (sendable || !session?.active || session.pending_inputs > 0))
-    return "send";
-  if (session?.status === "paused") return pendingCount > 0 ? "review" : "send";
-  if (session?.active) return "stop";
+  if (session?.status === "cancelled") return "resume";
+  if (session?.status === "completed" || session?.status === "failed")
+    return "idle";
+  if (session?.active && session.status !== "paused") return "stop";
+  if (ready) return "send";
   if (pendingCount > 0) return "review";
-  if (session?.status === "cancelled" && session.pending_inputs === 0)
-    return "resume";
-  return "idle";
+  return session?.status === "paused" ? "send" : "idle";
 }
 
 const activityLabels: Record<Activity, string> = {
@@ -60,6 +59,24 @@ const progressLabels: Record<Activity, string> = {
   idle: "No workflow action available",
 };
 
+function ActivityIcon({ activity }: { activity: Activity }) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      {activity === "stop" ? (
+        <rect x="6" y="6" width="12" height="12" rx="1" />
+      ) : (
+        <path d="M8 5v14l11-7z" />
+      )}
+    </svg>
+  );
+}
+
 export function Composer({
   selected,
   session,
@@ -76,6 +93,7 @@ export function Composer({
   removeImage,
   attachmentError = "",
   messageError = "",
+  imageMaxBytes = legacyImageBytes,
   change,
   send,
   stop,
@@ -102,6 +120,7 @@ export function Composer({
   removeImage?: (id: string) => void;
   attachmentError?: string;
   messageError?: string;
+  imageMaxBytes?: number;
   change: (value: string) => void;
   send: () => Promise<void>;
   stop?: () => void | Promise<void>;
@@ -131,34 +150,32 @@ export function Composer({
     Boolean(mode?.allowEmpty || value.trim() || images.length) && !inputError;
   const activity = mode
     ? "send"
-    : workflowActivity(selected, ready, sendable, pendingCount, session);
+    : workflowActivity(selected, ready, pendingCount, session);
+  const stopping = session?.status === "stopping";
+  const acceptsMessage =
+    ready && !stopping && (activity === "send" || activity === "stop");
   const callbacks = { send, stop, resume, review, idle: undefined };
-  const available =
-    selected &&
-    enabled &&
-    !busy &&
-    !operating &&
-    session?.status !== "stopping";
+  const available = selected && enabled && !busy && !operating && !stopping;
   function canAct(next: Activity) {
     return (
       available &&
       Boolean(callbacks[next]) &&
       (next === "send"
-        ? (ready || Boolean(mode)) && sendable
+        ? (acceptsMessage || Boolean(mode)) && sendable
         : next === "stop"
           ? Boolean(session?.active)
           : next === activity)
     );
   }
-  const displayedActivity = operating ?? activity;
+  const displayedActivity = stopping ? "stop" : (operating ?? activity);
   const label = mode
     ? operating
       ? mode.progressLabel
       : mode.submitLabel
-    : operating
-      ? progressLabels[operating]
-      : session?.status === "stopping"
-        ? progressLabels.stop
+    : stopping
+      ? progressLabels.stop
+      : operating
+        ? progressLabels[operating]
         : activityLabels[activity];
   const modeSubmitting = Boolean(mode && operating);
 
@@ -212,7 +229,7 @@ export function Composer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (activity === "send") void submit();
+          void submit("send");
         }}
       >
         {mode && (
@@ -236,6 +253,9 @@ export function Composer({
                 )}
                 {item.state === "failed" && (
                   <span role="alert">{item.error}</span>
+                )}
+                {item.state === "ready" && item.optimized && (
+                  <span>Optimized for upload</span>
                 )}
                 <button
                   type="button"
@@ -293,9 +313,7 @@ export function Composer({
           fileSearch={fileSearch}
           executionId={executionId}
           scope={modeId ?? scope}
-          submit={() => {
-            if (activity === "send") void submit();
-          }}
+          submit={() => void submit("send")}
         />
         <div className="composer-actions">
           {attach && (
@@ -319,7 +337,7 @@ export function Composer({
                 className="quiet-button composer-attach"
                 disabled={!selected || modeSubmitting}
                 aria-label="Attach images"
-                title="Attach images (PNG, JPEG, GIF, WebP; up to 768 KiB each)"
+                title={`Attach images (PNG, JPEG, GIF, WebP; optimized to ${imageSize(imageMaxBytes)} each)`}
                 onClick={() => picker.current?.click()}
               >
                 <svg
@@ -348,17 +366,19 @@ export function Composer({
                 : `Enter to save · Modifier+Enter for newline · Esc to cancel${fileSearch ? " · @ for files" : ""}`
               : operating
                 ? `${progressLabels[operating]}…`
-                : activity === "send" && ready
+                : acceptsMessage
                   ? `Enter to send · Modifier+Enter for newline · Ctrl+R for history${fileSearch ? " · @ for files" : ""}`
-                  : activity === "stop"
-                    ? "Draft freely while the workflow runs."
-                    : activity === "resume"
-                      ? "Start the stopped workflow to continue. Your draft will be kept."
-                      : activity === "review"
-                        ? "Review the pending input to continue."
-                        : selected
-                          ? "Draft freely. Sending is available when the workflow asks for input."
-                          : "One conversation per top-level workflow."}
+                  : stopping
+                    ? `${progressLabels.stop}…`
+                    : activity === "stop"
+                      ? "Draft freely while the workflow runs."
+                      : activity === "resume"
+                        ? "Start the stopped workflow to continue. Your draft will be kept."
+                        : activity === "review"
+                          ? "Review the pending input to continue."
+                          : selected
+                            ? "Draft freely. Sending is available when the workflow asks for input."
+                            : "One conversation per top-level workflow."}
           </span>
           {!mode && steeringCount > 0 && reviewSteering && (
             <button
@@ -390,27 +410,9 @@ export function Composer({
             disabled={!canAct(activity)}
             aria-label={label}
             title={label}
-            aria-busy={
-              Boolean(operating) || busy || session?.status === "stopping"
-            }
+            aria-busy={Boolean(operating) || busy || stopping}
           >
-            {mode ? (
-              label
-            ) : (
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                {displayedActivity === "stop" ? (
-                  <rect x="6" y="6" width="12" height="12" rx="1" />
-                ) : (
-                  <path d="M8 5v14l11-7z" />
-                )}
-              </svg>
-            )}
+            {mode ? label : <ActivityIcon activity={displayedActivity} />}
           </button>
         </div>
       </form>

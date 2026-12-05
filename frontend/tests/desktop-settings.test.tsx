@@ -173,3 +173,32 @@ test("production settings can enable and disable diagnostics without a dev clien
   });
   await view.findByText("Diagnostics hidden");
 });
+
+test("conversation image limits are validated and saved on the host", async () => {
+  const host = settingsHost();
+  const view = testing.render(
+    <SettingsHarness connection={host.connection}>
+      <Settings
+        connected
+        connection={{ endpoint: "ws://localhost", token: "test" }}
+      />
+    </SettingsHarness>,
+  );
+  testing.fireEvent.click(view.getByRole("button", { name: "Conversations" }));
+  const input = view.getByLabelText("Image limit (KiB)");
+  const save = view.getByRole("button", { name: "Save image limit" });
+  await testing.waitFor(() => expect(input).toHaveProperty("disabled", false));
+  expect(input).toHaveProperty("value", "2048");
+  for (const invalid of ["", "0", "63", "3073"]) {
+    testing.fireEvent.change(input, { target: { value: invalid } });
+    expect(save).toHaveProperty("disabled", true);
+  }
+  testing.fireEvent.change(input, { target: { value: "1024" } });
+  testing.fireEvent.click(save);
+  await testing.waitFor(() =>
+    expect(host.read().image_max_bytes).toBe(1024 * 1024),
+  );
+  expect(host.request).toHaveBeenLastCalledWith("desktop.settings.update", {
+    image_max_bytes: 1024 * 1024,
+  });
+});
