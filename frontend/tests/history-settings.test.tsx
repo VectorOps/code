@@ -15,10 +15,13 @@ test("history limits validate integer page sizes and retention relationships", (
   expect(historyLimits(defaultHistoryLimits)).toEqual(defaultHistoryLimits);
   expect(defaultHistoryLimits).toEqual({
     initial: 1000,
-    maximum: 2000,
-    target: 1000,
-    older: 200,
+    maximum: 3000,
+    target: 1500,
+    older: 300,
   });
+  expect(historyLimits({ ...defaultHistoryLimits, older: 500 }).older).toBe(
+    500,
+  );
   for (const value of [
     null,
     {},
@@ -26,7 +29,7 @@ test("history limits validate integer page sizes and retention relationships", (
     { ...defaultHistoryLimits, initial: 0 },
     { ...defaultHistoryLimits, target: 1.5 },
     { ...defaultHistoryLimits, maximum: 499 },
-    { ...defaultHistoryLimits, target: 2001 },
+    { ...defaultHistoryLimits, target: 3001 },
   ])
     expect(() => historyLimits(value)).toThrow();
 });

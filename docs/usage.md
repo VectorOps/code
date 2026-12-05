@@ -19,6 +19,8 @@ If the parent workflow hides worker transcripts, the conversation shows only the
 
 Select **Subagents** next to **Settings** to see the current workflow and its active subworkflows. The read-only tree includes workers waiting for another task, even when the coordinator is paused.
 
+In **Settings > Workflows > Coordinator delegation**, choose **One-shot workflows** for work the coordinator runs once and **Persistent subagents** for workers it can reuse across tasks. Enter a workflow reference to add a hidden workflow. Select **Apply** with an empty list to disable that mode, or **Reset** to restore the startup configuration. Changes apply to new coordinator runs. The built-in Subagent uses `medium` under **LLM profiles**.
+
 Use **Stop workflow** next to the message box while the workflow is running. If it has an open chat request while a worker is still running, press **Enter** in the message box to reply. When the workflow pauses for your reply, the button switches to **Send message**. Select **Start workflow** to continue a stopped workflow without sending your draft. Stopping does not undo actions the workflow has already completed. Closing a locally launched desktop stops its workflows; closing a desktop attached to a [separate worker](connections.md) only disconnects the window.
 
 ## Organize recent conversations
@@ -69,7 +71,7 @@ Choose a result to restore its text without sending it or importing attachments.
 | Isolated working copies | Settings > Worktrees |
 | Diagnostic details | Settings > Developer tools |
 
-Conversation history settings control how many execution steps the interface loads and keeps in memory, not how much history Runner stores on disk. The defaults load 1,000 steps initially and 200 per request for earlier steps, with a retention ceiling of 2,000 and a trim target of 1,000. Some execution steps are hidden from the conversation view, so these are not message counts.
+Conversation history settings control how many execution steps the interface loads and keeps in memory, not how much history Runner stores on disk. The defaults load 1,000 steps initially and 300 per request for earlier steps, with a retention ceiling of 3,000 and a trim target of 1,500. Some execution steps are hidden from the conversation view, so these are not message counts. Saved values are kept; choose **Reset history settings** in Settings > Conversations to use the defaults.
 
 ### Image attachments
 

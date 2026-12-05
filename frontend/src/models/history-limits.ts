@@ -7,9 +7,9 @@ export type HistoryLimits = {
 
 export const defaultHistoryLimits: HistoryLimits = {
   initial: 1000,
-  maximum: 2000,
-  target: 1000,
-  older: 200,
+  maximum: 3000,
+  target: 1500,
+  older: 300,
 };
 
 export function historyLimits(value: unknown): HistoryLimits {

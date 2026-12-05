@@ -74,6 +74,12 @@ export class RunnerApi {
       active,
     );
   }
+  describeWorkflow(reference: string) {
+    return this.connection.request<models.Workflow["descriptor"]>(
+      "workflows.describe",
+      { reference },
+    );
+  }
   pending(execution_id: string, active?: () => boolean) {
     return this.pages<models.InputRequest>(
       "mailbox.list",

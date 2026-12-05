@@ -36,7 +36,37 @@ async def test_defaults_persistence_and_concurrent_field_updates(
     assert result.appearance == "dark"
     assert result.default_workflow == "custom:review"
     assert result.history_limits == settings.HistoryLimits()
+    assert result.history_limits.model_dump() == {
+        "initial": 1000,
+        "maximum": 3000,
+        "target": 1500,
+        "older": 300,
+    }
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"initial": 1000, "maximum": 2000, "target": 1000, "older": 200},
+        {"initial": 200, "maximum": 800, "target": 300, "older": 500},
+    ],
+    ids=["previous-defaults", "custom"],
+)
+async def test_saved_history_limits_are_preserved(
+    tmp_path: Path, limits: dict[str, int]
+) -> None:
+    path = tmp_path / "desktop-settings.json"
+    path.write_text(json.dumps({"history_limits": limits}))
+    previous = path.read_bytes()
+    store = settings.Store(path)
+    result = settings.Snapshot.model_validate(
+        await store.dispatch("desktop.settings.get", {})
+    )
+    assert result.history_limits.model_dump() == limits
+    assert path.read_bytes() == previous
+    await store.dispatch("desktop.settings.update", {"appearance": "dark"})
+    assert json.loads(path.read_text())["history_limits"] == limits
 
 
 @pytest.mark.parametrize(

@@ -5,10 +5,16 @@ export function WorkflowSelect({
   value,
   change,
   workflows,
+  label = "Allowed agents",
+  help = "Workflows the agent can delegate to. An empty selection disables delegation.",
+  allowReference = false,
 }: {
   value: string[];
   change: (value: string[]) => void;
   workflows: Workflow[];
+  label?: string;
+  help?: string;
+  allowReference?: boolean;
 }) {
   const id = React.useId();
   const [query, setQuery] = React.useState("");
@@ -24,6 +30,18 @@ export function WorkflowSelect({
         .toLowerCase()
         .includes(query.toLowerCase()),
     );
+  const reference = query.trim();
+  const canAddReference =
+    allowReference &&
+    reference.includes(":") &&
+    !/\s/.test(reference) &&
+    !value.includes(reference) &&
+    !choices.some((choice) => choice.reference === reference);
+  function addReference() {
+    if (!canAddReference) return;
+    change([...value, reference]);
+    setQuery("");
+  }
 
   return (
     <div
@@ -40,11 +58,8 @@ export function WorkflowSelect({
         }
       }}
     >
-      <label htmlFor={id}>Allowed agents</label>
-      <small id={`${id}-help`}>
-        Workflows the agent can delegate to. An empty selection disables
-        delegation.
-      </small>
+      <label htmlFor={id}>{label}</label>
+      <small id={`${id}-help`}>{help}</small>
       <div className="workflow-tags">
         {value.map((reference) => (
           <span className="workflow-tag" key={reference}>
@@ -73,13 +88,16 @@ export function WorkflowSelect({
             setOpen(true);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter") event.preventDefault();
+            if (event.key === "Enter") {
+              event.preventDefault();
+              addReference();
+            }
             if (event.key === "ArrowDown") {
               event.preventDefault();
               setOpen(true);
               document
                 .getElementById(`${id}-choices`)
-                ?.querySelector("input")
+                ?.querySelector<HTMLElement>("input, button")
                 ?.focus();
             }
             if (event.key === "Backspace" && !query && value.length)
@@ -115,7 +133,16 @@ export function WorkflowSelect({
               </span>
             </label>
           ))}
-          {!choices.length && <p>No matching workflows.</p>}
+          {canAddReference && (
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={addReference}
+            >
+              Add {reference}
+            </button>
+          )}
+          {!choices.length && !canAddReference && <p>No matching workflows.</p>}
         </div>
       )}
     </div>

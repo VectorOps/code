@@ -30,9 +30,9 @@ The `history_limits` object has these fields:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `initial` | 1000 | Steps loaded when opening history |
-| `maximum` | 2000 | Retention ceiling in the client |
-| `target` | 1000 | Number of steps to retain after trimming |
-| `older` | 200 | Steps per request for earlier history; maximum 500 |
+| `maximum` | 3000 | Retention ceiling in the client |
+| `target` | 1500 | Number of steps to retain after trimming |
+| `older` | 300 | Steps per request for earlier history; maximum 500 |
 
 Counts must be positive integers. `initial` and `target` must not exceed `maximum`. Updates merge top-level fields; `history_limits` is replaced as a group, with defaults for omitted members. Unknown fields are rejected.
 

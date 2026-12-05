@@ -309,6 +309,10 @@ export function toolDescription(step: StepView, approval?: InputRequest) {
   return description;
 }
 
+export function isAgentTargetTool(name: string | undefined): boolean {
+  return name === "send_agent" || name === "stop_agent";
+}
+
 export function approvalToolDescription(request: InputRequest) {
   const call = object(object(request.payload).call);
   return {

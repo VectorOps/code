@@ -369,6 +369,73 @@ test("Stop Agent shows the selected child's name and description rather than its
   expect(details.queryByText(/agent_id/)).toBeNull();
 });
 
+test("Send Agent shows the recipient and task without the internal identifiers", () => {
+  const send: HistoryItem = {
+    position: 2,
+    step: {
+      id: "send",
+      workflow_id: "root",
+      operation: {
+        kind: "llm.tool",
+        input: {
+          call: {
+            name: "send_agent",
+            arguments: {
+              agent_id: "child",
+              input: { task: "Check startup\nInclude test evidence" },
+            },
+          },
+        },
+      },
+      outcome: {
+        kind: "completed",
+        result: {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                agent_id: "child",
+                turn_id: "private-turn",
+              }),
+            },
+          ],
+        },
+      },
+    },
+  };
+  const history = [
+    item(1, "workflow.spawn", "root", "", "Review desktop"),
+    send,
+  ];
+  const states = { child: { ...child, name: "Coding worker" } };
+  const view = feed(history, states);
+  expect(
+    view.getByText(
+      "Coding worker · Review desktop: Check startup Include test evidence",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/agent_id|private-turn/)).toBeNull();
+  view.unmount();
+
+  const target = projectedStep(
+    workflowProjection(history, [], "root", states).roots,
+    "send",
+  )?.agentTarget;
+  const details = render(
+    <ActivityDetails item={send} history={history} agentTarget={target} />,
+  );
+  expect(
+    details.getByRole("heading", {
+      name: "Task for Coding worker · Review desktop",
+    }),
+  ).toBeTruthy();
+  expect(
+    details.getByText("Check startup Include test evidence").textContent,
+  ).toBe("Check startup\nInclude test evidence");
+  expect(details.getByText("Task sent.")).toBeTruthy();
+  expect(details.queryByText(/agent_id|private-turn/)).toBeNull();
+});
+
 test("child message prefixes use the child's name and color under inherited options", () => {
   const view = feed(
     [

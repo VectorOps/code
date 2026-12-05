@@ -8,12 +8,17 @@ import type { Json, Params } from "../src/models/json";
 import { object } from "../src/models/json";
 import { Settings } from "../src/screens/Settings";
 
+const coordinator = "components.tools.collections.coordinator.config";
+const oneShotReferences = `${coordinator}.run_agent.references`;
+const persistentReferences = `${coordinator}.start_agent.references`;
+
 class Connection extends RunnerConnection {
   calls: { method: string; params: Params }[] = [];
   value: Json = {
     agent: { agents: ["builtin:helper", "missing:main"] },
     helper: { max_rounds: 30 },
   };
+  delegation: Record<string, Json> = {};
   exists = true;
   failDiscovery = false;
   read = vitest.vi.fn(async () => ({
@@ -22,6 +27,13 @@ class Connection extends RunnerConnection {
     value: structuredClone(this.value),
   }));
   write = vitest.vi.fn(async (params: Params) => {
+    if (
+      params.name === oneShotReferences ||
+      params.name === persistentReferences
+    ) {
+      this.delegation[params.name] = params.value;
+      return null;
+    }
     const parts = String(params.name).split(".");
     const group = parts[2];
     this.value = {
@@ -33,7 +45,14 @@ class Connection extends RunnerConnection {
     };
     return null;
   });
-  reset = vitest.vi.fn(async (_params: Params) => null);
+  reset = vitest.vi.fn(async (params: Params) => {
+    if (
+      params.name === oneShotReferences ||
+      params.name === persistentReferences
+    )
+      delete this.delegation[params.name];
+    return null;
+  });
 
   constructor() {
     super("ws://127.0.0.1:1234", "test");
@@ -41,16 +60,40 @@ class Connection extends RunnerConnection {
 
   override async request<T>(method: string, params: Params = {}): Promise<T> {
     this.calls.push({ method, params });
-    if (method === "configuration.get") return (await this.read()) as T;
+    if (method === "configuration.get") {
+      const name = String(params.name);
+      if (name === "components.workflows") return (await this.read()) as T;
+      return {
+        name,
+        exists: Object.hasOwn(this.delegation, name),
+        value: this.delegation[name] ?? null,
+      } as T;
+    }
     if (method === "configuration.set") return (await this.write(params)) as T;
     if (method === "configuration.reset")
       return (await this.reset(params)) as T;
     if (method === "configuration.suggest")
       return { values: ["low", "high"] } as T;
+    if (method === "workflows.describe") {
+      if (
+        params.reference !== "research:hidden" &&
+        params.reference !== "builtin:helper"
+      )
+        throw new Error("Workflow reference unavailable");
+      return {
+        reference: params.reference,
+        name: "Referenced workflow",
+        description: null,
+        input_schema: {},
+        ...(params.reference === "research:hidden"
+          ? { agent_task_schema: {} }
+          : {}),
+      } as T;
+    }
     if (method === "workflows.list") {
       if (this.failDiscovery) throw new Error("offline");
       const references = params.after
-        ? ["checks:main"]
+        ? ["checks:main", "research:worker"]
         : ["builtin:helper", "research:main"];
       return {
         workflows: references.map((reference) => ({
@@ -59,6 +102,9 @@ class Connection extends RunnerConnection {
             name: reference.split(":")[0],
             description: null,
             input_schema: {},
+            ...(reference === "research:worker"
+              ? { agent_task_schema: {} }
+              : {}),
           },
         })),
         next_after: params.after ? null : "page-2",
@@ -91,6 +137,10 @@ function lifetime(view: testing.RenderResult, label: string) {
   );
 }
 
+function editor(view: testing.RenderResult, label: string) {
+  return testing.within(view.getByRole("form", { name: `Edit ${label}` }));
+}
+
 vitest.test("workflow settings require a runner", async () => {
   const view = testing.render(
     <Settings connected={false} connection={{ endpoint: "", token: "" }} />,
@@ -109,13 +159,19 @@ vitest.test(
   async () => {
     const { connection, view, user } = await open();
     await user.click(view.getByLabelText("Allowed agents"));
-    await user.click(await view.findByRole("checkbox", { name: /research/ }));
+    await user.click(
+      await view.findByRole("checkbox", { name: /research:main/ }),
+    );
     await user.type(view.getByLabelText("Allowed agents"), "checks");
     vitest
       .expect(view.queryByRole("checkbox", { name: /research/ }))
       .toBeNull();
     await user.click(view.getByRole("checkbox", { name: /checks/ }));
-    await user.click(view.getByRole("button", { name: "Remove missing:main" }));
+    await user.click(
+      editor(view, "Allowed agents").getByRole("button", {
+        name: "Remove missing:main",
+      }),
+    );
     await user.click(
       lifetime(view, "Allowed agents").getByRole("radio", {
         name: "Workspace",
@@ -140,11 +196,15 @@ vitest.test(
       ]);
     await user.clear(view.getByLabelText("Allowed agents"));
     await user.click(view.getByLabelText("Allowed agents"));
-    const research = view.getByRole("checkbox", { name: /research/ });
+    const research = view.getByRole("checkbox", { name: /research:main/ });
     await user.click(research);
     await user.click(research);
     vitest
-      .expect(view.getAllByRole("button", { name: "Remove research:main" }))
+      .expect(
+        editor(view, "Allowed agents").getAllByRole("button", {
+          name: "Remove research:main",
+        }),
+      )
       .toHaveLength(1);
   },
 );
@@ -161,17 +221,27 @@ vitest.test(
       .toBe(view.getByRole("checkbox", { name: /builtin/ }));
     await user.keyboard(" ");
     vitest
-      .expect(view.queryByRole("button", { name: "Remove builtin:helper" }))
+      .expect(
+        editor(view, "Allowed agents").queryByRole("button", {
+          name: "Remove builtin:helper",
+        }),
+      )
       .toBeNull();
     await user.keyboard("{Escape}");
     vitest.expect(document.activeElement).toBe(search);
     vitest
       .expect(view.queryByRole("group", { name: "Available workflows" }))
       .toBeNull();
-    view.getByRole("button", { name: "Remove missing:main" }).focus();
+    editor(view, "Allowed agents")
+      .getByRole("button", { name: "Remove missing:main" })
+      .focus();
     await user.keyboard("{Enter}");
     vitest
-      .expect(view.queryByRole("button", { name: "Remove missing:main" }))
+      .expect(
+        editor(view, "Allowed agents").queryByRole("button", {
+          name: "Remove missing:main",
+        }),
+      )
       .toBeNull();
     vitest.expect(connection.write).not.toHaveBeenCalled();
   },
@@ -273,9 +343,15 @@ vitest.test(
       .expect((await view.findByRole("alert")).textContent)
       .toContain("Existing selections are preserved");
     await user.click(
-      view.getByRole("button", { name: "Remove builtin:helper" }),
+      editor(view, "Allowed agents").getByRole("button", {
+        name: "Remove builtin:helper",
+      }),
     );
-    await user.click(view.getByRole("button", { name: "Remove missing:main" }));
+    await user.click(
+      editor(view, "Allowed agents").getByRole("button", {
+        name: "Remove missing:main",
+      }),
+    );
     await user.click(
       view.getByRole("button", { name: "Apply allowed agents" }),
     );
@@ -303,7 +379,11 @@ vitest.test(
       )
       .toBeTruthy();
     vitest
-      .expect(view.getByRole("button", { name: "Remove builtin:helper" }))
+      .expect(
+        editor(view, "Allowed agents").getByRole("button", {
+          name: "Remove builtin:helper",
+        }),
+      )
       .toBeTruthy();
     vitest.expect(connection.write).not.toHaveBeenCalled();
     vitest.expect(view.queryByRole("alert")).toBeNull();
@@ -327,6 +407,147 @@ vitest.test(
     await view.findByText("Allowed agents reset to startup TOML.");
     vitest.expect(connection.reset).toHaveBeenCalledExactlyOnceWith({
       name: "components.workflows.agent.agents",
+    });
+  },
+);
+
+vitest.test(
+  "coordinator settings filter the catalog and save each mode independently",
+  async () => {
+    const { connection, view, user } = await open();
+    const oneShot = editor(view, "One-shot workflows");
+    const persistent = editor(view, "Persistent subagents");
+    vitest
+      .expect(oneShot.getByRole("button", { name: "Remove missing:main" }))
+      .toBeTruthy();
+    vitest
+      .expect(
+        persistent.getByRole("button", { name: "Remove builtin:subagent" }),
+      )
+      .toBeTruthy();
+    vitest.expect(connection.write).not.toHaveBeenCalled();
+
+    await user.click(oneShot.getByLabelText("One-shot workflows"));
+    await oneShot.findByRole("checkbox", { name: /checks:main/ });
+    vitest
+      .expect(oneShot.queryByRole("checkbox", { name: /research:worker/ }))
+      .toBeNull();
+    await user.click(
+      oneShot.getByRole("button", { name: "Remove builtin:helper" }),
+    );
+    await user.click(
+      oneShot.getByRole("button", { name: "Remove missing:main" }),
+    );
+    await user.click(
+      oneShot.getByRole("button", { name: "Apply one-shot workflows" }),
+    );
+    await view.findByText(
+      "One-shot workflows applied as a temporary override.",
+    );
+    vitest.expect(connection.write).toHaveBeenLastCalledWith({
+      name: oneShotReferences,
+      value: [],
+      permanent: false,
+    });
+    vitest.expect(oneShot.queryByText(/Inherits Allowed agents/)).toBeNull();
+
+    const search = persistent.getByLabelText("Persistent subagents");
+    await user.click(search);
+    await user.click(
+      persistent.getByRole("checkbox", { name: /research:worker/ }),
+    );
+    vitest
+      .expect(persistent.queryByRole("checkbox", { name: /research:main/ }))
+      .toBeNull();
+    await user.type(search, "research:hidden{Enter}");
+    await user.click(
+      lifetime(view, "Persistent subagents").getByRole("radio", {
+        name: "Workspace",
+      }),
+    );
+    await user.click(
+      persistent.getByRole("button", { name: "Apply persistent subagents" }),
+    );
+    await view.findByText(
+      "Persistent subagents applied as a permanent override.",
+    );
+    vitest.expect(connection.calls).toContainEqual({
+      method: "workflows.describe",
+      params: { reference: "research:hidden" },
+    });
+    vitest.expect(connection.write).toHaveBeenLastCalledWith({
+      name: persistentReferences,
+      value: ["builtin:subagent", "research:worker", "research:hidden"],
+      permanent: true,
+    });
+
+    await user.click(
+      oneShot.getByRole("button", { name: "Reset one-shot workflows to TOML" }),
+    );
+    await view.findByText("One-shot workflows reset to startup TOML.");
+    vitest
+      .expect(connection.reset)
+      .toHaveBeenLastCalledWith({ name: oneShotReferences });
+    vitest
+      .expect(oneShot.getByRole("button", { name: "Remove missing:main" }))
+      .toBeTruthy();
+    vitest
+      .expect(
+        persistent.getByRole("button", { name: "Remove research:hidden" }),
+      )
+      .toBeTruthy();
+  },
+);
+
+vitest.test(
+  "coordinator keeps explicit empty and unavailable references and rejects a new wrong-mode reference",
+  async () => {
+    const connection = new Connection();
+    connection.delegation[oneShotReferences] = [];
+    connection.delegation[persistentReferences] = ["offline:worker"];
+    connection.failDiscovery = true;
+    const { view, user } = await open(connection);
+    const oneShot = editor(view, "One-shot workflows");
+    const persistent = editor(view, "Persistent subagents");
+    vitest
+      .expect(oneShot.queryByRole("button", { name: /^Remove/ }))
+      .toBeNull();
+    await user.click(
+      persistent.getByRole("button", { name: "Apply persistent subagents" }),
+    );
+    await view.findByText(
+      "Persistent subagents applied as a temporary override.",
+    );
+    vitest.expect(connection.write).toHaveBeenCalledExactlyOnceWith({
+      name: persistentReferences,
+      value: ["offline:worker"],
+      permanent: false,
+    });
+    await user.type(
+      persistent.getByLabelText("Persistent subagents"),
+      "builtin:helper{Enter}",
+    );
+    await user.click(
+      persistent.getByRole("button", { name: "Apply persistent subagents" }),
+    );
+    await view.findByText(/builtin:helper does not match persistent subagents/);
+    vitest.expect(connection.write).toHaveBeenCalledTimes(1);
+    await user.click(
+      persistent.getByRole("button", { name: "Remove builtin:helper" }),
+    );
+    await user.click(
+      persistent.getByRole("button", { name: "Remove offline:worker" }),
+    );
+    await user.click(
+      persistent.getByRole("button", { name: "Apply persistent subagents" }),
+    );
+    await view.findByText(
+      "Persistent subagents applied as a temporary override.",
+    );
+    vitest.expect(connection.write).toHaveBeenLastCalledWith({
+      name: persistentReferences,
+      value: [],
+      permanent: false,
     });
   },
 );

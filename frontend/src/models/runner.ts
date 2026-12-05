@@ -56,6 +56,7 @@ export type Workflow = {
     name: string;
     description: string | null;
     input_schema: Json;
+    agent_task_schema?: Json;
     presentation?: WorkflowPresentation;
   };
 };

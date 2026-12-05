@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import * as vitest from "vitest";
 import { Workspace } from "../src/screens/Workspace";
+import { defaultHistoryLimits } from "../src/models/history-limits";
 import type { HistoryItem } from "../src/models/runner";
 
 class ObservedResize implements ResizeObserver {
@@ -149,7 +150,7 @@ vitest.test(
     scrollUp(area, 200);
     trim.mockClear();
     fireEvent.click(
-      view.getByRole("button", { name: "Load 200 earlier steps" }),
+      view.getByRole("button", { name: "Load 300 earlier steps" }),
     );
     vitest.expect(following).toHaveBeenLastCalledWith(false);
     vitest.expect(load).toHaveBeenCalledTimes(1);
@@ -204,13 +205,14 @@ vitest.test(
       ...workspaceProps(),
       hasOlder: true,
       onLoadOlder: vitest.vi.fn(async () => {}),
+      historyLimits: { ...defaultHistoryLimits, older: 75 },
       history: Array.from({ length: 10 }, (_, index) => message(index + 10)),
     };
     const view = render(<Workspace {...props} />);
     area = view.getByRole("region", { name: "Conversation history" });
     scrollUp(area, 20);
     fireEvent.click(
-      view.getByRole("button", { name: "Load 200 earlier steps" }),
+      view.getByRole("button", { name: "Load 75 earlier steps" }),
     );
     view.rerender(<Workspace {...props} historyLoading />);
     resize();

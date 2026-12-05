@@ -269,25 +269,27 @@ test("trimming respects the viewport, review overrides, and configurable thresho
 
 test("older pages use the oldest retained ID and remain until review ends", async () => {
   const connection = new Connection();
-  connection.items = Array.from({ length: 1400 }, (_, index) =>
+  connection.items = Array.from({ length: 2000 }, (_, index) =>
     item(index + 1),
   );
   const sync = new HistorySync(new RunnerApi(connection), "execution");
   await sync.refresh(() => true);
   await sync.loadOlder(() => true);
-  assert.equal(sync.snapshot.items.length, 1200);
+  assert.equal(sync.snapshot.items.length, 1300);
   assert.deepEqual(connection.queries[2], {
     execution_id: "execution",
     selection: "tail",
-    limit: 200,
-    before_step_id: "step-401",
+    limit: 300,
+    before_step_id: "step-1001",
   });
-  assert.equal(sync.trim(Infinity).items.length, 1200);
-  sync.follow(true);
-  assert.equal(sync.trim(Infinity).items.length, 1000);
   await sync.loadOlder(() => true);
-  assert.equal(connection.queries[3].before_step_id, "step-401");
-  assert.equal(sync.snapshot.items.length, 1200);
+  assert.equal(connection.queries[3].before_step_id, "step-701");
+  assert.equal(sync.trim(Infinity).items.length, 1600);
+  sync.follow(true);
+  assert.equal(sync.trim(Infinity).items.length, 1500);
+  await sync.loadOlder(() => true);
+  assert.equal(connection.queries[4].before_step_id, "step-501");
+  assert.equal(sync.snapshot.items.length, 1800);
 });
 
 test("older requests are single-flight and invalidated responses cannot repopulate history", async () => {

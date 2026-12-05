@@ -1,4 +1,5 @@
 import { object, text, type Json } from "../../models/json";
+import { messageText } from "../../models/activity";
 import { toolFailureMessage, toolPayload } from "../../models/steps";
 import type { ToolProps, ToolView } from "./factory";
 import { memo, type ReactNode } from "react";
@@ -222,6 +223,39 @@ export function StopAgentDetails({ tool }: ToolProps) {
           ? "Subagent closed."
           : "No stop result recorded."}
       </p>
+    </RequestResult>
+  );
+}
+
+function sentTaskText(tool: ToolView): string {
+  const input = object(tool.arguments).input;
+  return (text(object(input).task) || messageText(input)).trim();
+}
+
+export function SendAgentSummary({ tool }: ToolProps) {
+  const label = agentTargetLabel(tool);
+  const task = sentTaskText(tool);
+  return (
+    <Summary items={[task ? `${label}: ${task}` : label]} fallback="Subagent" />
+  );
+}
+
+export function SendAgentDetails({ tool }: ToolProps) {
+  const task = sentTaskText(tool);
+  const sent = !tool.failed && Boolean(text(object(payload(tool)).turn_id));
+  return (
+    <RequestResult
+      tool={tool}
+      request={
+        <>
+          <h3>Task for {agentTargetLabel(tool)}</h3>
+          <p className="whitespace-pre-wrap">
+            {task || "No task text recorded."}
+          </p>
+        </>
+      }
+    >
+      <p>{sent ? "Task sent." : "No send confirmation recorded."}</p>
     </RequestResult>
   );
 }

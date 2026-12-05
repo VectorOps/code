@@ -5,6 +5,7 @@ import { resolveDisplay } from "./workflow-display";
 import { isChatRequest } from "./runner";
 import {
   isAgentReceiver,
+  isAgentTargetTool,
   receivedAgentInput,
   stepView,
   toolDescription,
@@ -211,15 +212,20 @@ export function workflowTree(
     value.entries = value.entries.flatMap((entry) => {
       if (!("entries" in entry) && entry.kind === "llm.tool") {
         const tool = toolDescription(entry);
-        if (tool.name === "stop_agent") {
+        if (isAgentTargetTool(tool.name)) {
           const result = object(toolPayload(tool.output));
+          const acknowledged =
+            !tool.failed &&
+            (tool.name === "send_agent"
+              ? Boolean(text(result.turn_id))
+              : result.status === "closed");
           const id =
             text(object(tool.arguments).agent_id) || text(result.agent_id);
           const child = nodes.get(id);
           const selectedChild = child?.parent === value ? child : undefined;
           const workflow =
             selectedChild?.workflow ??
-            (id && result.agent_id === id && result.status === "closed"
+            (id && result.agent_id === id && acknowledged
               ? states[id]
               : undefined);
           const description =

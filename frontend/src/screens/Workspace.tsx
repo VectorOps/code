@@ -978,7 +978,7 @@ function WorkspaceContent({
                 pending={pending}
                 tools={toolFormatters}
                 agentTarget={
-                  inspectedTool?.name === "stop_agent" && inspectedStep
+                  steps.isAgentTargetTool(inspectedTool?.name) && inspectedStep
                     ? projectedStep(projection.roots, inspectedStep.id)
                         ?.agentTarget
                     : undefined

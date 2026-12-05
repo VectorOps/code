@@ -13,9 +13,9 @@ class HistoryLimits(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True)
 
     initial: int = pydantic.Field(default=1000, ge=1, le=9007199254740991)
-    maximum: int = pydantic.Field(default=2000, ge=1, le=9007199254740991)
-    target: int = pydantic.Field(default=1000, ge=1, le=9007199254740991)
-    older: int = pydantic.Field(default=200, ge=1, le=500)
+    maximum: int = pydantic.Field(default=3000, ge=1, le=9007199254740991)
+    target: int = pydantic.Field(default=1500, ge=1, le=9007199254740991)
+    older: int = pydantic.Field(default=300, ge=1, le=500)
 
     @pydantic.model_validator(mode="after")
     def retention(self) -> "HistoryLimits":

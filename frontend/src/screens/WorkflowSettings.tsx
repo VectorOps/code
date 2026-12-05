@@ -81,6 +81,33 @@ const groups: {
   },
 ];
 
+const workflowSettings = "components.workflows";
+const coordinatorSettings = "components.tools.collections.coordinator.config";
+const oneShotReferences = `${coordinatorSettings}.run_agent.references`;
+const persistentReferences = `${coordinatorSettings}.start_agent.references`;
+const defaultOneShot = ["builtin:helper"];
+const defaultPersistent = ["builtin:subagent"];
+const coordinatorLists = [
+  {
+    name: oneShotReferences,
+    persistent: false,
+    label: "One-shot workflows",
+    help: "Workflows the coordinator can run once. An empty list disables one-shot delegation.",
+    unsetNote: "Not configured. Inherits Allowed agents.",
+  },
+  {
+    name: persistentReferences,
+    persistent: true,
+    label: "Persistent subagents",
+    help: "Workers the coordinator can keep across tasks. An empty list disables persistent delegation.",
+    unsetNote: "Not configured. The built-in default is builtin:subagent.",
+  },
+];
+
+function isPersistent(descriptor: Workflow["descriptor"]): boolean {
+  return descriptor.agent_task_schema != null;
+}
+
 function message(reason: unknown) {
   return reason instanceof Error ? reason.message : "Request failed.";
 }
@@ -91,6 +118,9 @@ export function WorkflowSettings({ api: runner }: { api: RunnerApi }) {
     [runner],
   );
   const [snapshot, setSnapshot] = React.useState<ConfigurationSnapshot>();
+  const [coordinator, setCoordinator] = React.useState<
+    Record<string, ConfigurationSnapshot>
+  >({});
   const [workflows, setWorkflows] = React.useState<Workflow[]>([]);
   const [discoveryError, setDiscoveryError] = React.useState("");
   const [discovering, setDiscovering] = React.useState(false);
@@ -131,9 +161,17 @@ export function WorkflowSettings({ api: runner }: { api: RunnerApi }) {
         applied = true;
       }
       if (current !== generation.current) return;
-      const next = await api.get("components.workflows");
+      const [next, ...delegation] = await Promise.all([
+        api.get(workflowSettings),
+        ...coordinatorLists.map(({ name }) => api.get(name)),
+      ]);
       if (current !== generation.current) return;
       setSnapshot(next);
+      setCoordinator(
+        Object.fromEntries(
+          coordinatorLists.map(({ name }, index) => [name, delegation[index]]),
+        ),
+      );
       setNotice(success);
     } catch (reason) {
       if (current === generation.current)
@@ -147,6 +185,7 @@ export function WorkflowSettings({ api: runner }: { api: RunnerApi }) {
 
   React.useEffect(() => {
     setSnapshot(undefined);
+    setCoordinator({});
     setWorkflows([]);
     void load();
     void discover();
@@ -158,19 +197,42 @@ export function WorkflowSettings({ api: runner }: { api: RunnerApi }) {
 
   function apply(name: string, label: string, value: Json, permanent: boolean) {
     return load(
-      () => api.set(`components.workflows.${name}`, value, permanent),
+      () => api.set(name, value, permanent),
       `${label} applied as a ${permanent ? "permanent" : "temporary"} override.`,
     );
   }
 
   function reset(name: string, label: string) {
+    return load(() => api.reset(name), `${label} reset to startup TOML.`);
+  }
+
+  function applyDelegation(
+    setting: (typeof coordinatorLists)[number],
+    previous: string[],
+    value: string[],
+    permanent: boolean,
+  ) {
     return load(
-      () => api.reset(`components.workflows.${name}`),
-      `${label} reset to startup TOML.`,
+      async () => {
+        for (const reference of value) {
+          if (previous.includes(reference)) continue;
+          const descriptor =
+            workflows.find(
+              (workflow) => workflow.descriptor.reference === reference,
+            )?.descriptor ?? (await runner.describeWorkflow(reference));
+          if (isPersistent(descriptor) !== setting.persistent)
+            throw new Error(
+              `${reference} does not match ${setting.label.toLowerCase()}.`,
+            );
+        }
+        await api.set(setting.name, value, permanent);
+      },
+      `${setting.label} applied as a ${permanent ? "permanent" : "temporary"} override.`,
     );
   }
 
   const values = object(snapshot?.value);
+  const allowedAgents = object(values.agent).agents;
   return (
     <>
       <div className="settings-toolbar">
@@ -214,12 +276,25 @@ export function WorkflowSettings({ api: runner }: { api: RunnerApi }) {
                   {discovering && <p role="status">Discovering workflows…</p>}
                   {discoveryError && <p role="alert">{discoveryError}</p>}
                   <AgentSelection
-                    value={object(values.agent).agents}
+                    label="Allowed agents"
+                    value={allowedAgents}
+                    fallback={defaultOneShot}
+                    unsetNote="Not configured. The built-in default is builtin:helper."
                     workflows={workflows}
                     apply={(value, permanent) =>
-                      apply("agent.agents", "Allowed agents", value, permanent)
+                      apply(
+                        `${workflowSettings}.agent.agents`,
+                        "Allowed agents",
+                        value,
+                        permanent,
+                      )
                     }
-                    reset={() => reset("agent.agents", "Allowed agents")}
+                    reset={() =>
+                      reset(
+                        `${workflowSettings}.agent.agents`,
+                        "Allowed agents",
+                      )
+                    }
                   />
                 </>
               )}
@@ -230,25 +305,67 @@ export function WorkflowSettings({ api: runner }: { api: RunnerApi }) {
                   value={object(values[group.name])[field.name]}
                   suggest={(prefix) =>
                     api.suggest(
-                      `components.workflows.${group.name}.${field.name}`,
+                      `${workflowSettings}.${group.name}.${field.name}`,
                       prefix,
                     )
                   }
                   apply={(value, permanent) =>
                     apply(
-                      `${group.name}.${field.name}`,
+                      `${workflowSettings}.${group.name}.${field.name}`,
                       field.label,
                       value,
                       permanent,
                     )
                   }
                   reset={() =>
-                    reset(`${group.name}.${field.name}`, field.label)
+                    reset(
+                      `${workflowSettings}.${group.name}.${field.name}`,
+                      field.label,
+                    )
                   }
                 />
               ))}
             </fieldset>
           ))}
+          <fieldset disabled={busy}>
+            <legend>Coordinator delegation</legend>
+            <p>
+              Applies to new coordinator runs. Enter a workflow reference to
+              include a hidden workflow. The built-in Subagent uses the medium
+              profile in LLM profiles.
+            </p>
+            {coordinatorLists.map((setting) => {
+              const stored = coordinator[setting.name];
+              const value = stored?.exists ? stored.value : undefined;
+              const fallback = setting.persistent
+                ? defaultPersistent
+                : (workflowReferences(allowedAgents) ?? defaultOneShot);
+              return (
+                <AgentSelection
+                  key={setting.name}
+                  label={setting.label}
+                  help={setting.help}
+                  value={value}
+                  fallback={fallback}
+                  unsetNote={setting.unsetNote}
+                  workflows={workflows.filter(
+                    ({ descriptor }) =>
+                      isPersistent(descriptor) === setting.persistent,
+                  )}
+                  allowReference
+                  apply={(draft, permanent) =>
+                    applyDelegation(
+                      setting,
+                      workflowReferences(value) ?? fallback,
+                      draft,
+                      permanent,
+                    )
+                  }
+                  reset={() => reset(setting.name, setting.label)}
+                />
+              );
+            })}
+          </fieldset>
           <DebugOnly>
             {() => (
               <details>
@@ -267,64 +384,74 @@ export function WorkflowSettings({ api: runner }: { api: RunnerApi }) {
   );
 }
 
+function workflowReferences(value: Json | undefined): string[] | undefined {
+  if (
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string") &&
+    new Set(value).size === value.length
+  )
+    return value;
+}
+
 function AgentSelection({
+  label,
+  help,
   value,
+  fallback,
+  unsetNote,
   workflows,
+  allowReference,
   apply,
   reset,
 }: {
+  label: string;
+  help?: string;
   value: Json | undefined;
+  fallback: string[];
+  unsetNote: string;
   workflows: Workflow[];
+  allowReference?: boolean;
   apply: (value: string[], permanent: boolean) => Promise<void>;
   reset: () => Promise<void>;
 }) {
-  const serialized = JSON.stringify(value);
-  const valid =
-    value === undefined ||
-    (Array.isArray(value) &&
-      value.every((item) => typeof item === "string") &&
-      new Set(value).size === value.length);
-  const [draft, setDraft] = React.useState<string[]>([]);
+  const references = workflowReferences(value);
+  const stored = value === undefined ? fallback : (references ?? []);
+  const serialized = JSON.stringify(stored);
+  const valid = value === undefined || references !== undefined;
+  const [draft, setDraft] = React.useState<string[]>(stored);
   const [permanent, setPermanent] = React.useState(false);
   React.useEffect(() => {
-    setDraft(
-      value === undefined
-        ? ["builtin:helper"]
-        : Array.isArray(value)
-          ? [
-              ...new Set(
-                value.filter(
-                  (item): item is string => typeof item === "string",
-                ),
-              ),
-            ]
-          : [],
-    );
+    setDraft(JSON.parse(serialized) as string[]);
   }, [serialized]);
 
   return (
     <form
       className="settings-field"
-      aria-label="Edit Allowed agents"
+      aria-label={`Edit ${label}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (valid) void apply(draft, permanent);
       }}
     >
       <div className="settings-field-value">
-        <WorkflowSelect value={draft} change={setDraft} workflows={workflows} />
+        <WorkflowSelect
+          value={draft}
+          change={setDraft}
+          workflows={workflows}
+          label={label}
+          help={help}
+          allowReference={allowReference}
+        />
         {!valid && (
           <p role="alert">
             Configured agents must be a list of unique workflow references.
             Reset to restore startup TOML.
           </p>
         )}
-        {value === undefined && (
-          <small>Not configured. The built-in default is builtin:helper.</small>
-        )}
+        {value === undefined && <small>{unsetNote}</small>}
       </div>
       <controls.SettingActions
-        label="Allowed agents"
+        label={label}
         valid={valid}
         reset={reset}
         permanent={permanent}
