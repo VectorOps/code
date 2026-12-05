@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { Json } from "../models/json";
 import * as models from "../models/runner";
-import { workflowProjection } from "../models/workflow-tree";
+import { projectedStep, workflowProjection } from "../models/workflow-tree";
 import { branchSuccessors, selectedHistory } from "../models/selected-history";
 import {
   defaultHistoryLimits,
@@ -977,6 +977,12 @@ function WorkspaceContent({
                 history={inspectionHistory}
                 pending={pending}
                 tools={toolFormatters}
+                agentTarget={
+                  inspectedTool?.name === "stop_agent" && inspectedStep
+                    ? projectedStep(projection.roots, inspectedStep.id)
+                        ?.agentTarget
+                    : undefined
+                }
               />
             )}
             {inspector.kind === "decisions" &&

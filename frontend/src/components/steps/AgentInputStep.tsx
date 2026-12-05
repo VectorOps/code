@@ -24,8 +24,8 @@ function AgentMessage({
   return (
     <LazyDetails
       summary={
-        <span className="agent-input-heading">
-          <span className="agent-input-label">{label}</span>
+        <span className="tool-group-heading">
+          <span className="truncate font-normal">{label}</span>
           {status && <span className="agent-result-status">{status}</span>}
           <span className="agent-input-preview">{preview}</span>
         </span>
@@ -52,10 +52,7 @@ export const AgentInputStep = memo(function AgentInputStep({
   const input = step.agentInput;
   if (!input || input.kind === "user") return null;
   return (
-    <StepCard
-      className="agent-input-step"
-      inspect={() => actions.inspect(step.id)}
-    >
+    <StepCard className="tool-group" inspect={() => actions.inspect(step.id)}>
       <div className="agent-input-layout">
         <div className="agent-input-rows">
           {input.kind === "task" ? (

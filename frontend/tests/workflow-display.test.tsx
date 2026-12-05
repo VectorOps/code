@@ -7,9 +7,10 @@ import type {
   InputRequest,
   WorkflowState,
 } from "../src/models/runner";
-import { workflowProjection } from "../src/models/workflow-tree";
+import { projectedStep, workflowProjection } from "../src/models/workflow-tree";
 import { stepView } from "../src/models/steps";
 import { StepFeed } from "../src/components/StepFeed";
+import { ActivityDetails } from "../src/components/ActivityDetails";
 import { defaultStepRegistry } from "../src/components/steps/defaults";
 
 function item(
@@ -316,6 +317,57 @@ test.each([
     expect(view.queryByText(/Running|Unfinished/)).toBeNull();
   },
 );
+
+test("Stop Agent shows the selected child's name and description rather than its ID", () => {
+  function stop(position: number, agent_id: string): HistoryItem {
+    return {
+      position,
+      step: {
+        id: `stop-${position}`,
+        workflow_id: "root",
+        operation: {
+          kind: "llm.tool",
+          input: { call: { name: "stop_agent", arguments: { agent_id } } },
+        },
+        outcome: {
+          kind: "completed",
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({ agent_id, status: "closed" }),
+              },
+            ],
+          },
+        },
+      },
+    };
+  }
+  const known = stop(2, "child");
+  const unknown = stop(3, "unloaded-agent-id");
+  const history = [
+    item(1, "workflow.spawn", "root", "", "Review desktop startup"),
+    known,
+    unknown,
+  ];
+  const states = { child: { ...child, name: "Coding worker" } };
+  const view = feed(history, states);
+  const label = "Coding worker · Review desktop startup";
+  expect(view.getByText(label)).toBeTruthy();
+  expect(view.getByText("Subagent")).toBeTruthy();
+  expect(view.queryByText(/agent_id|unloaded-agent-id/)).toBeNull();
+  view.unmount();
+  const target = projectedStep(
+    workflowProjection(history, [], "root", states).roots,
+    "stop-2",
+  )?.agentTarget;
+  const details = render(
+    <ActivityDetails item={known} history={history} agentTarget={target} />,
+  );
+  expect(details.getByText(label)).toBeTruthy();
+  expect(details.getByText("Subagent closed.")).toBeTruthy();
+  expect(details.queryByText(/agent_id/)).toBeNull();
+});
 
 test("child message prefixes use the child's name and color under inherited options", () => {
   const view = feed(

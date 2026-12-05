@@ -201,6 +201,31 @@ export function GenericDetails({ tool }: ToolProps) {
   );
 }
 
+function agentTargetLabel(tool: ToolView): string {
+  const target = tool.agentTarget;
+  if (!target) return "Subagent";
+  return target.description && target.description !== target.name
+    ? `${target.name} · ${target.description}`
+    : target.name;
+}
+
+export function StopAgentSummary({ tool }: ToolProps) {
+  return <Summary items={[agentTargetLabel(tool)]} fallback="Subagent" />;
+}
+
+export function StopAgentDetails({ tool }: ToolProps) {
+  const result = object(payload(tool));
+  return (
+    <RequestResult tool={tool} request={<p>{agentTargetLabel(tool)}</p>}>
+      <p>
+        {result.status === "closed"
+          ? "Subagent closed."
+          : "No stop result recorded."}
+      </p>
+    </RequestResult>
+  );
+}
+
 export const FileSummary = memo(function FileSummary({ tool }: ToolProps) {
   const args = object(tool.arguments);
   const paths = [

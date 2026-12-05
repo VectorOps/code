@@ -8,6 +8,7 @@ import {
   receivedAgentInput,
   stepView,
   toolDescription,
+  toolPayload,
   type StepView,
 } from "./steps";
 
@@ -208,6 +209,31 @@ export function workflowTree(
       value.status = "Waiting for task";
     const delivered = new Set<string>();
     value.entries = value.entries.flatMap((entry) => {
+      if (!("entries" in entry) && entry.kind === "llm.tool") {
+        const tool = toolDescription(entry);
+        if (tool.name === "stop_agent") {
+          const result = object(toolPayload(tool.output));
+          const id =
+            text(object(tool.arguments).agent_id) || text(result.agent_id);
+          const child = nodes.get(id);
+          const selectedChild = child?.parent === value ? child : undefined;
+          const workflow =
+            selectedChild?.workflow ??
+            (id && result.agent_id === id && result.status === "closed"
+              ? states[id]
+              : undefined);
+          const description =
+            text(selectedChild?.spawn?.operation.description).trim() ||
+            text(workflow?.description).trim();
+          const name =
+            workflow?.name ||
+            workflow?.presentation?.short_name ||
+            workflow?.definition_ref ||
+            "Subagent";
+          if (workflow || description)
+            entry = { ...entry, agentTarget: { name, description } };
+        }
+      }
       const anchor = "entries" in entry ? entry.spawn : entry;
       if (!anchor || anchor.input.steering === true) return [entry];
       const raw = object(anchor.item.step);
@@ -294,6 +320,20 @@ function sameRequests(previous: InputRequest[], next: InputRequest[]) {
 }
 
 export type WorkflowProjection = ReturnType<typeof workflowProjection>;
+
+export function projectedStep(
+  nodes: WorkflowNode[],
+  id: string,
+): StepView | undefined {
+  for (const node of nodes) {
+    for (const entry of node.entries) {
+      if ("entries" in entry) {
+        const found = projectedStep([entry], id);
+        if (found) return found;
+      } else if (entry.id === id) return entry;
+    }
+  }
+}
 
 export function workflowRequests(node: WorkflowNode): InputRequest[] {
   return [

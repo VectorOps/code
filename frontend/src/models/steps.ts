@@ -12,6 +12,7 @@ export type StepView = ReturnType<typeof activity> & {
   toolCall?: Json;
   processCommand?: Json;
   agentInput?: AgentInput & { position: number };
+  agentTarget?: { name: string; description?: string };
 };
 
 type AgentInput =
@@ -342,6 +343,7 @@ function createToolDescription(step: StepView, approval?: InputRequest) {
       "Tool call",
     arguments: call.arguments,
     processCommand: step.processCommand,
+    ...(step.agentTarget ? { agentTarget: step.agentTarget } : {}),
     failed: step.state === "failed" || result.is_error === true,
     output,
     ...(authorizationRuleId ? { authorizationRuleId } : {}),

@@ -83,6 +83,11 @@ export const defaultToolFormatters = new ToolFormatterFactory(
     },
     run_agent: workflow,
     subworkflow: workflow,
+    stop_agent: {
+      ...generic,
+      summary: views.StopAgentSummary,
+      details: views.StopAgentDetails,
+    },
   },
   generic,
 );

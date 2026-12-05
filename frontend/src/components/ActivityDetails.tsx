@@ -1,6 +1,7 @@
 import { activity } from "../models/activity";
 import type { HistoryItem, InputRequest } from "../models/runner";
 import { approvalFor, stepView, toolDescription } from "../models/steps";
+import type { StepView } from "../models/steps";
 import { defaultToolFormatters } from "./tools/defaults";
 import type { ToolFormatterFactory } from "./tools/factory";
 import { ToolDetails } from "./tools/ToolDetails";
@@ -13,11 +14,13 @@ export const ActivityDetails = memo(function ActivityDetails({
   pending = [],
   history = [],
   tools = defaultToolFormatters,
+  agentTarget,
 }: {
   item?: HistoryItem;
   pending?: InputRequest[];
   history?: HistoryItem[];
   tools?: ToolFormatterFactory;
+  agentTarget?: StepView["agentTarget"];
 }) {
   const debug = useDebug();
   if (!item) return <p>This activity is outside the current history window.</p>;
@@ -26,7 +29,10 @@ export const ActivityDetails = memo(function ActivityDetails({
     const step = stepView(item, history);
     return (
       <ToolDetails
-        tool={toolDescription(step, approvalFor(step, pending))}
+        tool={{
+          ...toolDescription(step, approvalFor(step, pending)),
+          agentTarget,
+        }}
         factory={tools}
       />
     );
