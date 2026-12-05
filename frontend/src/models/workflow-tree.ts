@@ -304,6 +304,27 @@ export function workflowRequests(node: WorkflowNode): InputRequest[] {
   ];
 }
 
+export function workflowStatus(
+  node: WorkflowNode,
+  active: boolean,
+  requestCount: number,
+  launchFailed = false,
+) {
+  if (requestCount)
+    return {
+      status: "needs input",
+      description: `Input required (${requestCount})`,
+    };
+  if (launchFailed) return { status: "failed" };
+  if (node.status === "Waiting for task")
+    return { status: "waiting for task", description: node.status };
+  if (node.status !== "Unfinished")
+    return { status: node.status.toLowerCase() };
+  return active
+    ? { status: "running" }
+    : { status: "unknown", description: "No completion recorded" };
+}
+
 export function workflowPath(node: WorkflowNode): string {
   const label = node.label;
   return node.parent ? `${workflowPath(node.parent)} / ${label}` : label;

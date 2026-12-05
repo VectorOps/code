@@ -100,17 +100,12 @@ function WorkflowBranch({
   React.useEffect(() => {
     if (!display.hidden && signature) setExpanded(true);
   }, [display.hidden, signature, setExpanded]);
-  const running = active && node.status === "Unfinished";
-  const launchFailed = launch && toolDescription(launch).failed;
-  const status = requests.length
-    ? "needs input"
-    : launchFailed
-      ? "failed"
-      : running
-        ? "running"
-        : node.status === "Unfinished"
-          ? "unknown"
-          : node.status.toLowerCase();
+  const status = workflows.workflowStatus(
+    node,
+    active,
+    requests.length,
+    launch && toolDescription(launch).failed,
+  );
   const worktreeId = workflows.workflowWorktree(node, actions.worktreeId);
   const attributes = {
     className: "workflow-branch feed-item",
@@ -125,21 +120,9 @@ function WorkflowBranch({
         {node.label}
         {worktreeId && <WorktreeLabel id={worktreeId} />}
       </span>
-      {status !== "completed" && (
+      {status.status !== "completed" && (
         <span className="workflow-status">
-          <StatusIcon
-            status={status}
-            label="Child workflow status"
-            description={
-              requests.length
-                ? `Input required (${requests.length})`
-                : status === "unknown"
-                  ? "No completion recorded"
-                  : status === "waiting for task"
-                    ? "Waiting for task"
-                    : undefined
-            }
-          />
+          <StatusIcon {...status} label="Child workflow status" />
         </span>
       )}
       {failures.length > 0 && (

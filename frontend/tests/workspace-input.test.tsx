@@ -1,6 +1,6 @@
 import { DebugProvider } from "../src/components/Diagnostics";
 import { StrictMode, useState, type ComponentProps } from "react";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as vitest from "vitest";
 import { Workspace } from "../src/screens/Workspace";
@@ -29,6 +29,216 @@ vitest.beforeEach(() => {
 });
 
 vitest.afterEach(() => vitest.vi.unstubAllGlobals());
+
+vitest.test.each([true, false])(
+  "Subagents shows the selected paused workflow's tree (resident: %s)",
+  async (active) => {
+    function spawn(
+      position: number,
+      id: string,
+      owner: string,
+      child: string,
+      previous: string | null,
+      description: string,
+    ): HistoryItem {
+      return {
+        position,
+        step: {
+          id,
+          workflow_id: owner,
+          previous_step_id: previous,
+          operation: {
+            kind: "workflow.spawn",
+            child_workflow_id: child,
+            description,
+          },
+          outcome: { kind: "completed" },
+        },
+      };
+    }
+    const early = [
+      spawn(1, "worker-spawn", "root", "worker", null, "Review the changes"),
+      spawn(2, "helper-spawn", "worker", "helper", null, "Check evidence"),
+      spawn(
+        3,
+        "removed-spawn",
+        "root",
+        "discarded",
+        "worker-spawn",
+        "Discarded branch",
+      ),
+      spawn(
+        4,
+        "completed-spawn",
+        "root",
+        "finished",
+        "worker-spawn",
+        "Completed work",
+      ),
+    ];
+    const history: HistoryItem[] = [
+      {
+        position: 5,
+        step: {
+          id: "finished",
+          workflow_id: "finished",
+          operation: { kind: "workflow.complete" },
+          outcome: { kind: "completed" },
+        },
+      },
+      {
+        position: 6,
+        step: {
+          id: "helper-work",
+          workflow_id: "helper",
+          operation: { kind: "llm.generate" },
+          outcome: { kind: "streaming" },
+        },
+      },
+      {
+        position: 7,
+        step: {
+          id: "waiting",
+          workflow_id: "worker",
+          previous_step_id: "helper-spawn",
+          operation: { kind: "agent.receive", input: { slot: "tasks" } },
+          outcome: { kind: "pending" },
+        },
+      },
+      {
+        position: 8,
+        step: {
+          id: "root-head",
+          workflow_id: "root",
+          previous_step_id: "completed-spawn",
+          operation: { kind: "agent.input" },
+          outcome: { kind: "pending" },
+        },
+      },
+    ];
+    const session = {
+      execution_id: request.execution_id,
+      reference: "builtin:coordinator",
+      name: "Coordinator",
+      description: "Coordinate code reviews",
+      root_workflow_id: "root",
+      active,
+      status: "paused",
+      pending_inputs: 1,
+    };
+    const execution: Execution = {
+      id: session.execution_id,
+      root_workflow_id: "root",
+      status: "paused",
+      checkpoint: {
+        heads: {
+          root: "root-head",
+          worker: "waiting",
+          helper: "helper-work",
+          finished: "finished",
+        },
+      },
+    };
+    const readSubagentHistory = vitest.vi
+      .fn()
+      .mockResolvedValueOnce({ items: early.slice(2), next_cursor: "older" })
+      .mockResolvedValueOnce({ items: early.slice(0, 2), next_cursor: null });
+    const props = {
+      ...workspaceProps(),
+      sessions: [session],
+      execution,
+      history,
+      hasOlder: true,
+      readSubagentHistory,
+      workflowStates: {
+        root: {
+          id: "root",
+          definition_ref: "builtin:coordinator",
+          presentation: { options: ["hide_subworkflows"] },
+        },
+        worker: {
+          id: "worker",
+          definition_ref: "builtin:coding_worker",
+          name: "Coding worker",
+        },
+        helper: {
+          id: "helper",
+          definition_ref: "builtin:helper",
+          name: "Helper",
+        },
+      },
+    } satisfies ComponentProps<typeof Workspace>;
+    const view = render(<Workspace {...props} />);
+    const user = userEvent.setup();
+    const opener = view.getByRole("button", { name: "Subagents" });
+    vitest
+      .expect(opener.previousElementSibling)
+      .toBe(view.getByRole("button", { name: "Settings" }));
+    vitest.expect(readSubagentHistory).not.toHaveBeenCalled();
+    await user.click(opener);
+    const panel = within(view.getByLabelText("Work inspector"));
+    vitest
+      .expect(panel.getByRole("heading", { name: "Subagents" }))
+      .toBeTruthy();
+    vitest.expect(panel.getByText("Coordinator")).toBeTruthy();
+    vitest.expect(panel.getByText("Coordinate code reviews")).toBeTruthy();
+    const worker = (await panel.findByText("Coding worker")).closest("li")!;
+    vitest.expect(within(worker).getByText("Review the changes")).toBeTruthy();
+    vitest
+      .expect(
+        within(worker).getByRole("img", {
+          name: "Workflow status: Waiting for task",
+        }),
+      )
+      .toBeTruthy();
+    const helper = within(worker).getByText("Helper").closest("li")!;
+    vitest.expect(within(helper).getByText("Check evidence")).toBeTruthy();
+    vitest
+      .expect(
+        within(helper).getByRole("img", {
+          name: active
+            ? "Workflow status: running"
+            : "Workflow status: No completion recorded",
+        }),
+      )
+      .toBeTruthy();
+    vitest
+      .expect(
+        panel.getByRole("img", { name: "Workflow status: Input required (1)" }),
+      )
+      .toBeTruthy();
+    vitest.expect(panel.queryByText("Completed work")).toBeNull();
+    vitest.expect(panel.queryByText("Discarded branch")).toBeNull();
+    vitest
+      .expect(panel.getAllByRole("button"))
+      .toEqual([panel.getByRole("button", { name: "Close inspector" })]);
+    vitest.expect(readSubagentHistory.mock.calls).toEqual([
+      [session.execution_id, "finished", undefined],
+      [session.execution_id, "finished", "older"],
+    ]);
+    vitest
+      .expect(
+        within(
+          view.getByRole("region", { name: "Conversation history" }),
+        ).queryByText("Review the changes"),
+      )
+      .toBeNull();
+    view.rerender(
+      <Workspace
+        {...props}
+        sessions={[{ ...session, active: false, status: "cancelled" }]}
+        pending={[]}
+      />,
+    );
+    vitest.expect(panel.queryByText("Coding worker")).toBeNull();
+    vitest
+      .expect(panel.getByRole("img", { name: "Workflow status: cancelled" }))
+      .toBeTruthy();
+    await user.keyboard("{Escape}");
+    vitest.expect(view.queryByLabelText("Work inspector")).toBeNull();
+    vitest.expect(document.activeElement).toBe(opener);
+  },
+);
 
 vitest.test(
   "a coordinator with a pending chat and a running worker can stop, resume, and send the saved draft",

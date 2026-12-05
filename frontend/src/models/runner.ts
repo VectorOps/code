@@ -64,6 +64,7 @@ export type WorkflowState = {
   definition_ref: string;
   input?: Json;
   name?: string | null;
+  description?: string | null;
   presentation?: WorkflowPresentation;
 };
 

@@ -395,6 +395,24 @@
   .inspector-content .connection {
     @apply flex-col items-stretch;
   }
+  .subagent-tree ul {
+    @apply space-y-2 border-l border-neutral-200 pl-3;
+    margin-inline-start: 0.5rem;
+  }
+  .subagent-row {
+    @apply flex items-start gap-2 py-1 text-sm text-neutral-900;
+    overflow-wrap: anywhere;
+  }
+  .subagent-row > .status-icon {
+    @apply mt-0.5;
+  }
+  .subagent-row strong,
+  .subagent-row > div > span {
+    @apply block;
+  }
+  .subagent-row > div > span {
+    @apply text-xs text-neutral-600;
+  }
   .decision-card {
     @apply mb-6 border-b border-neutral-200 pb-5;
   }

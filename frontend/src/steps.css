@@ -20,7 +20,7 @@
     @apply py-0.5;
   }
   .agent-input-rows > details > summary {
-    @apply rounded px-1;
+    @apply rounded pe-1;
   }
   .agent-input-rows > details > summary:hover {
     @apply bg-neutral-100;

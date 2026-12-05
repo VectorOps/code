@@ -17,6 +17,8 @@ Tool requests that need permission appear in the conversation. Review the action
 Delegated tasks and worker results appear as one-line summaries. Select a summary to read the full message.
 If the parent workflow hides worker transcripts, the conversation shows only the worker headers. Pending approvals are available through **Review**, and workflow failures remain visible.
 
+Select **Subagents** next to **Settings** to see the current workflow and its active subworkflows. The read-only tree includes workers waiting for another task, even when the coordinator is paused.
+
 Use **Stop workflow** next to the message box while the workflow is running. If it has an open chat request while a worker is still running, press **Enter** in the message box to reply. When the workflow pauses for your reply, the button switches to **Send message**. Select **Start workflow** to continue a stopped workflow without sending your draft. Stopping does not undo actions the workflow has already completed. Closing a locally launched desktop stops its workflows; closing a desktop attached to a [separate worker](connections.md) only disconnects the window.
 
 ## Organize recent conversations

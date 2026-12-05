@@ -26,6 +26,7 @@ import { workflowDefaults } from "../models/workflow-input";
 import { WorktreesProvider } from "../components/Worktrees";
 import { useHistoryLimits } from "../hooks/useHistoryLimits";
 import { ProjectLlmSetup } from "../components/ProjectLlmSetup";
+import type { ReadSubagentHistory } from "../components/SubagentsPanel";
 
 export function RunnerScreen({ initial }: { initial: ConnectionSettings }) {
   return (
@@ -47,6 +48,19 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
     const api = runner.api;
     return api && runner.status === "Connected"
       ? (executionId: string) => api.executionDiskUsage(executionId)
+      : undefined;
+  }, [runner.api, runner.status]);
+  const readSubagentHistory = React.useMemo<
+    ReadSubagentHistory | undefined
+  >(() => {
+    const api = runner.api;
+    return api && runner.status === "Connected"
+      ? (executionId, beforeStepId, cursor) =>
+          api.history(executionId, {
+            limit: 500,
+            before_step_id: beforeStepId,
+            cursor,
+          })
       : undefined;
   }, [runner.api, runner.status]);
   React.useLayoutEffect(
@@ -188,6 +202,7 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
         }}
         onDelete={runner.deleteExecution}
         loadDiskUsage={loadDiskUsage}
+        readSubagentHistory={readSubagentHistory}
         onReply={runner.reply}
         onSteer={runner.steer}
         onRemoveSteering={runner.removeSteering}

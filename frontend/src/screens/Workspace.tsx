@@ -18,6 +18,10 @@ import { Decision } from "../components/Decision";
 import { SessionSidebar } from "../components/SessionSidebar";
 import { Composer, type ComposerMode } from "../components/Composer";
 import { WorkflowStats } from "../components/WorkflowStats";
+import {
+  SubagentsPanel,
+  type ReadSubagentHistory,
+} from "../components/SubagentsPanel";
 import { DeleteWorkflow } from "../components/DeleteWorkflow";
 import { WorktreeLabel } from "../components/Worktrees";
 import { useConversationScroll } from "../hooks/useConversationScroll";
@@ -44,6 +48,7 @@ type Inspector =
   | { kind: "delete" }
   | { kind: "new" }
   | { kind: "settings" }
+  | { kind: "subagents" }
   | { kind: "workflow-permissions" }
   | { kind: "connection" };
 
@@ -100,6 +105,7 @@ function WorkspaceContent({
   onResume,
   onDelete,
   loadDiskUsage,
+  readSubagentHistory,
   onReply,
   onSteer,
   onRemoveSteering,
@@ -153,6 +159,7 @@ function WorkspaceContent({
   onResume?: () => Promise<void>;
   onDelete?: (executionId: string) => Promise<boolean>;
   loadDiskUsage?: (executionId: string) => Promise<models.WorkflowDiskUsage>;
+  readSubagentHistory?: ReadSubagentHistory;
   onReply: (
     request: models.InputRequest,
     response: Json,
@@ -693,6 +700,31 @@ function WorkspaceContent({
                 <circle cx="11.5" cy="12" r="3" />
               </svg>
             </button>
+            <button
+              type="button"
+              className="quiet-button icon-button"
+              aria-label="Subagents"
+              title="Subagents"
+              disabled={!selected}
+              onClick={() => open({ kind: "subagents" })}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="9" y="3" width="6" height="5" rx="1" />
+                <path d="M12 8v5m-6 4v-4h12v4" />
+                <rect x="3" y="17" width="6" height="4" rx="1" />
+                <rect x="15" y="17" width="6" height="4" rx="1" />
+              </svg>
+            </button>
           </div>
         </header>
         {error && (
@@ -868,6 +900,7 @@ function WorkspaceContent({
                   new: "Advanced new conversation",
                   connection: "Connection settings",
                   settings: "Settings",
+                  subagents: "Subagents",
                   "workflow-permissions": "Workflow permissions",
                 }[inspector.kind]
               }
@@ -892,6 +925,27 @@ function WorkspaceContent({
               </>
             )}
             {inspector.kind === "settings" && settings}
+            {inspector.kind === "subagents" && (
+              <SubagentsPanel
+                key={scope}
+                execution={execution?.id === selected ? execution : undefined}
+                session={current}
+                fallbackName={models.workflowDisplayName(
+                  current?.reference ?? null,
+                  workflows,
+                )}
+                root={
+                  !execution || execution.id === selected
+                    ? projection.roots[0]
+                    : undefined
+                }
+                states={workflowStates}
+                history={history}
+                pending={pending}
+                hasOlder={hasOlder}
+                readHistory={readSubagentHistory}
+              />
+            )}
             {inspector.kind === "workflow-permissions" && workflowPermissions}
             {inspector.kind === "stats" && current && (
               <WorkflowStats
