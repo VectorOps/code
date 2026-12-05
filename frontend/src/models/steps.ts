@@ -310,7 +310,9 @@ export function toolDescription(step: StepView, approval?: InputRequest) {
 }
 
 export function isAgentTargetTool(name: string | undefined): boolean {
-  return name === "send_agent" || name === "stop_agent";
+  return (
+    name === "start_agent" || name === "send_agent" || name === "stop_agent"
+  );
 }
 
 export function approvalToolDescription(request: InputRequest) {

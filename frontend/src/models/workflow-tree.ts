@@ -216,11 +216,15 @@ export function workflowTree(
           const result = object(toolPayload(tool.output));
           const acknowledged =
             !tool.failed &&
-            (tool.name === "send_agent"
-              ? Boolean(text(result.turn_id))
-              : result.status === "closed");
+            (tool.name === "stop_agent"
+              ? result.status === "closed"
+              : Boolean(text(result.turn_id)));
           const id =
-            text(object(tool.arguments).agent_id) || text(result.agent_id);
+            tool.name === "start_agent"
+              ? acknowledged
+                ? text(result.agent_id)
+                : ""
+              : text(object(tool.arguments).agent_id) || text(result.agent_id);
           const child = nodes.get(id);
           const selectedChild = child?.parent === value ? child : undefined;
           const workflow =
@@ -234,7 +238,7 @@ export function workflowTree(
           const name =
             workflow?.name ||
             workflow?.presentation?.short_name ||
-            workflow?.definition_ref ||
+            (tool.name !== "start_agent" && workflow?.definition_ref) ||
             "Subagent";
           if (workflow || description)
             entry = { ...entry, agentTarget: { name, description } };

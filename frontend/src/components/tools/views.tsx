@@ -204,10 +204,15 @@ export function GenericDetails({ tool }: ToolProps) {
 
 function agentTargetLabel(tool: ToolView): string {
   const target = tool.agentTarget;
-  if (!target) return "Subagent";
-  return target.description && target.description !== target.name
-    ? `${target.name} · ${target.description}`
-    : target.name;
+  const name = target?.name || "Subagent";
+  const description =
+    target?.description ||
+    (tool.name === "start_agent"
+      ? text(object(tool.arguments).label).trim()
+      : "");
+  return description && description !== name
+    ? `${name} · ${description}`
+    : name;
 }
 
 export function StopAgentSummary({ tool }: ToolProps) {
@@ -232,7 +237,7 @@ function sentTaskText(tool: ToolView): string {
   return (text(object(input).task) || messageText(input)).trim();
 }
 
-export function SendAgentSummary({ tool }: ToolProps) {
+export function AgentTaskSummary({ tool }: ToolProps) {
   const label = agentTargetLabel(tool);
   const task = sentTaskText(tool);
   return (
@@ -240,9 +245,18 @@ export function SendAgentSummary({ tool }: ToolProps) {
   );
 }
 
-export function SendAgentDetails({ tool }: ToolProps) {
+export function AgentTaskDetails({ tool }: ToolProps) {
   const task = sentTaskText(tool);
-  const sent = !tool.failed && Boolean(text(object(payload(tool)).turn_id));
+  const result = object(payload(tool));
+  const sent = !tool.failed && Boolean(text(result.turn_id));
+  const outcome =
+    tool.name === "start_agent"
+      ? sent && text(result.agent_id)
+        ? "Subagent started and initial task sent."
+        : "No launch confirmation recorded."
+      : sent
+        ? "Task sent."
+        : "No send confirmation recorded.";
   return (
     <RequestResult
       tool={tool}
@@ -255,7 +269,7 @@ export function SendAgentDetails({ tool }: ToolProps) {
         </>
       }
     >
-      <p>{sent ? "Task sent." : "No send confirmation recorded."}</p>
+      <p>{outcome}</p>
     </RequestResult>
   );
 }

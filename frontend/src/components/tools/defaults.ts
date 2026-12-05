@@ -33,6 +33,11 @@ const workflow: ToolFormatter = {
   visible: (tool) =>
     tool.failed || !["completed", "Authorized"].includes(tool.state),
 };
+const agentTask: ToolFormatter = {
+  ...generic,
+  summary: views.AgentTaskSummary,
+  details: views.AgentTaskDetails,
+};
 
 export const defaultToolFormatters = new ToolFormatterFactory(
   toolNames,
@@ -83,11 +88,8 @@ export const defaultToolFormatters = new ToolFormatterFactory(
     },
     run_agent: workflow,
     subworkflow: workflow,
-    send_agent: {
-      ...generic,
-      summary: views.SendAgentSummary,
-      details: views.SendAgentDetails,
-    },
+    start_agent: agentTask,
+    send_agent: agentTask,
     stop_agent: {
       ...generic,
       summary: views.StopAgentSummary,

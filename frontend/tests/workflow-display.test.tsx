@@ -436,6 +436,87 @@ test("Send Agent shows the recipient and task without the internal identifiers",
   expect(details.queryByText(/agent_id|private-turn/)).toBeNull();
 });
 
+test.each([true, false])(
+  "Start Agent renders the worker label and task (launch confirmed: %s)",
+  (confirmed) => {
+    const start: HistoryItem = {
+      position: 2,
+      step: {
+        id: "start",
+        workflow_id: "root",
+        operation: {
+          kind: "llm.tool",
+          input: {
+            call: {
+              name: "start_agent",
+              arguments: {
+                reference: "builtin:subagent",
+                label: "Desktop reviewer",
+                input: { task: "Check startup\nInclude test evidence" },
+              },
+            },
+          },
+        },
+        outcome: confirmed
+          ? {
+              kind: "completed",
+              result: {
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      agent_id: "child",
+                      turn_id: "private-turn",
+                    }),
+                  },
+                ],
+              },
+            }
+          : { kind: "pending" },
+      },
+    };
+    const history = confirmed
+      ? [item(1, "workflow.spawn", "root", "", "Desktop reviewer"), start]
+      : [start];
+    const states: Record<string, WorkflowState> = confirmed
+      ? { child: { ...child, name: "Coding worker" } }
+      : {};
+    const label = `${confirmed ? "Coding worker" : "Subagent"} · Desktop reviewer`;
+    const view = feed(history, states);
+    expect(
+      view.getByText(`${label}: Check startup Include test evidence`),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/builtin:subagent|agent_id|private-turn/),
+    ).toBeNull();
+    view.unmount();
+
+    const target = projectedStep(
+      workflowProjection(history, [], "root", states).roots,
+      "start",
+    )?.agentTarget;
+    const details = render(
+      <ActivityDetails item={start} history={history} agentTarget={target} />,
+    );
+    expect(
+      details.getByRole("heading", { name: `Task for ${label}` }),
+    ).toBeTruthy();
+    expect(
+      details.getByText("Check startup Include test evidence").textContent,
+    ).toBe("Check startup\nInclude test evidence");
+    expect(
+      details.getByText(
+        confirmed
+          ? "Subagent started and initial task sent."
+          : "No launch confirmation recorded.",
+      ),
+    ).toBeTruthy();
+    expect(
+      details.queryByText(/builtin:subagent|agent_id|private-turn/),
+    ).toBeNull();
+  },
+);
+
 test("child message prefixes use the child's name and color under inherited options", () => {
   const view = feed(
     [

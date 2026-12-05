@@ -15,6 +15,7 @@ Select **New conversation** to start the default workflow. Enter a task, then pr
 Tool requests that need permission appear in the conversation. Review the action and its scope before approving it. Manage permission rules in **Settings > Tool permissions**.
 
 Delegated tasks and worker results appear as one-line summaries. Select a summary to read the full message.
+Select **Start Agent** in the conversation to see the subagent's initial task and whether Runner confirmed the launch. Worker results appear separately.
 If the parent workflow hides worker transcripts, the conversation shows only the worker headers. Pending approvals are available through **Review**, and workflow failures remain visible.
 
 Select **Subagents** next to **Settings** to see the current workflow and its active subworkflows. The read-only tree includes workers waiting for another task, even when the coordinator is paused.
