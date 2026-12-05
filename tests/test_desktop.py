@@ -78,6 +78,7 @@ def test_window_title_includes_workspace(
         webview.create_window.call_args.args[0]
         == f"VectorOps Code - {workspace.resolve()}"
     )
+    assert webview.create_window.call_args.kwargs["text_select"] is True
     webview.start.assert_called_once()
     assert callable(webview.start.call_args.args[0])
     assert webview.start.call_args.kwargs["icon"] == "/icons/app.png"
@@ -181,6 +182,7 @@ def test_attached_desktop_does_not_own_worker(port: int) -> None:
         webview.create_window.call_args.args[0]
         == "VectorOps Code - ws://localhost:1234"
     )
+    assert webview.create_window.call_args.kwargs["text_select"] is True
     worker.assert_not_called()
     webview.start.assert_called_once_with(icon="/icons/app.png")
     assert parse_qs(urlsplit(webview.create_window.call_args.args[1]).fragment)[

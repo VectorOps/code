@@ -75,6 +75,7 @@ def launch(
                 f"{assets.origin}/#{fragment}",
                 width=1200,
                 height=820,
+                text_select=True,
                 js_api=OAuthBridge(assets.origin),
             )
             if worker is None:
