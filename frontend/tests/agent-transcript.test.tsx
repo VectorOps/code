@@ -258,7 +258,7 @@ test("a drain shows its batch once, in recorded order, only at delivery", () => 
   );
   const history = [spawn, reply, normalExit, fail, stop, empty, pending, drain];
   const view = render(<Feed history={history} />);
-  expect(view.queryByText(/Worker result ·/)).toBeNull();
+  expect(view.queryByText(/Result from/)).toBeNull();
   const delivery = step(
     9,
     "root",
@@ -382,7 +382,7 @@ test("worker messages expand when visible, and hidden workers show only a header
   branch.open = true;
   fireEvent(branch, new Event("toggle"));
   expect(view.getAllByText("Delegated task · Coding worker")).toHaveLength(2);
-  expect(view.getByText("Do this task").closest(".user-step")).toBeNull();
+  expect(view.getByText(/Do this task/).closest(".user-step")).toBeNull();
   expect(branch.contains(view.getByText("Nested result"))).toBe(true);
   expect(
     view.getByText("Task details are not available in this history."),
@@ -390,13 +390,22 @@ test("worker messages expand when visible, and hidden workers show only a header
   expect(view.queryByText("Another worker's task")).toBeNull();
   expect(branch.contains(view.getByText("Parent result"))).toBe(false);
   const user = userEvent.setup();
-  const task = view.getByText("Do this task").closest("summary")!;
-  const result = view.getByText("Parent result").closest("summary")!;
+  const task = view.getByText(/Do this task/).closest(".agent-message")!;
+  const result = view.getByText("Parent result").closest(".agent-message")!;
   expect(
-    view.queryByText(/Full task instructions|Full result details/),
-  ).toBeNull();
-  await user.click(task);
-  await user.click(result);
+    task.querySelector(".agent-markdown")?.getAttribute("data-preview"),
+  ).toBe("2");
+  expect(
+    result.querySelector(".agent-markdown")?.getAttribute("data-preview"),
+  ).toBe("3");
+  await user.click(
+    within(task as HTMLElement).getByRole("button", { name: "Expand task" }),
+  );
+  await user.click(
+    within(result as HTMLElement).getByRole("button", {
+      name: "Expand result",
+    }),
+  );
   expect(await view.findByText(/Full task instructions/)).toBeTruthy();
   expect(
     await view.findByRole("heading", { name: "Full result details", level: 3 }),
@@ -411,12 +420,18 @@ test("worker messages expand when visible, and hidden workers show only a header
   expect(
     view.queryByText(/open-ticket|private-chat|private-turn|private-request/),
   ).toBeNull();
-  await user.click(result);
+  await user.click(
+    within(result as HTMLElement).getByRole("button", {
+      name: "Collapse result",
+    }),
+  );
   await waitFor(() =>
-    expect(view.queryByText(/Full result details/)).toBeNull(),
+    expect(
+      view.queryByRole("heading", { name: "Full result details" }),
+    ).toBeNull(),
   );
   view.rerender(<Feed history={history} hide />);
-  expect(view.queryByText("Do this task")).toBeNull();
+  expect(view.queryByText(/Do this task/)).toBeNull();
   expect(view.queryByText("Nested result")).toBeNull();
   expect(view.getByText("Parent result")).toBeTruthy();
   expect(view.queryByText("Worker progress")).toBeNull();
@@ -426,7 +441,7 @@ test("worker messages expand when visible, and hidden workers show only a header
   expect(header.tagName).toBe("DIV");
   expect(header.querySelector("summary")).toBeNull();
   await user.click(within(header).getByText("Coding worker"));
-  expect(view.queryByText("Do this task")).toBeNull();
+  expect(view.queryByText(/Do this task/)).toBeNull();
   expect(view.queryByText("Research helper")).toBeNull();
   expect(view.queryByText("Helper progress")).toBeNull();
   expect(view.queryByRole("button", { name: "Show hidden steps" })).toBeNull();
@@ -538,6 +553,6 @@ test("reloading and switching checkpoints only use references and deliveries on 
       }}
     />,
   );
-  expect(view.queryByText(/Worker result ·/)).toBeNull();
+  expect(view.queryByText(/Result from/)).toBeNull();
   expect(view.getByText("New branch")).toBeTruthy();
 });

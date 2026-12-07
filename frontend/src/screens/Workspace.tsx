@@ -1,7 +1,11 @@
 import * as React from "react";
 import type { Json } from "../models/json";
 import * as models from "../models/runner";
-import { projectedStep, workflowProjection } from "../models/workflow-tree";
+import {
+  projectedStep,
+  workflowProjection,
+  type WorkflowNode,
+} from "../models/workflow-tree";
 import { branchSuccessors, selectedHistory } from "../models/selected-history";
 import {
   defaultHistoryLimits,
@@ -48,7 +52,7 @@ type Inspector =
   | { kind: "delete" }
   | { kind: "new" }
   | { kind: "settings" }
-  | { kind: "subagents" }
+  | { kind: "subagents"; workflowId?: string }
   | { kind: "workflow-permissions" }
   | { kind: "connection" };
 
@@ -64,6 +68,66 @@ type StackedEdit = ComposerEdit & { id: string; scope: string; error: string };
 
 const noActivity = new Set<string>();
 const noWorkflows: models.Workflow[] = [];
+
+function AgentActivity({
+  node,
+  history,
+  actions,
+  registry,
+  active,
+}: {
+  node: WorkflowNode;
+  history: models.HistoryItem[];
+  actions: StepActions;
+  registry: StepRegistry;
+  active: boolean;
+}) {
+  const [stepId, setStepId] = React.useState<string>();
+  const details = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    if (stepId) details.current?.focus();
+  }, [stepId]);
+  const agentActions = React.useMemo(
+    () => ({
+      ...actions,
+      inspect: setStepId,
+      branch: undefined,
+      editInput: undefined,
+      requestScope: "agent-",
+    }),
+    [actions],
+  );
+  const step = stepId ? projectedStep([node], stepId) : undefined;
+  return (
+    <>
+      {stepId && (
+        <section ref={details} tabIndex={-1} aria-label="Agent step details">
+          <button
+            type="button"
+            className="quiet-button"
+            onClick={() => setStepId(undefined)}
+          >
+            Close step details
+          </button>
+          <ActivityDetails
+            item={step?.item}
+            history={history}
+            pending={actions.pending}
+            tools={actions.tools}
+            agentTarget={step?.agentTarget}
+          />
+        </section>
+      )}
+      <StepFeed
+        root={node}
+        history={history}
+        active={active}
+        registry={registry}
+        actions={agentActions}
+      />
+    </>
+  );
+}
 
 export function Workspace({
   projectSetup,
@@ -314,7 +378,9 @@ function WorkspaceContent({
         )
       : undefined;
   const inspectorWidth =
-    inspector?.kind === "settings" || inspector?.kind === "workflow-permissions"
+    inspector?.kind === "settings" ||
+    inspector?.kind === "workflow-permissions" ||
+    (inspector?.kind === "subagents" && inspector.workflowId)
       ? 850
       : inspectedTool
         ? toolFormatters.resolve(inspectedTool).width
@@ -334,6 +400,10 @@ function WorkspaceContent({
   );
   const inspect = React.useCallback(
     (id: string) => open({ kind: "activity", id }),
+    [open],
+  );
+  const viewAgent = React.useCallback(
+    (workflowId: string) => open({ kind: "subagents", workflowId }),
     [open],
   );
 
@@ -408,6 +478,7 @@ function WorkspaceContent({
       enabled,
       reply: onReply,
       inspect,
+      viewAgent,
       rootWorkflowId:
         execution?.root_workflow_id ?? current?.root_workflow_id ?? undefined,
       workflowFailed: (execution?.status ?? current?.status) === "failed",
@@ -423,6 +494,7 @@ function WorkspaceContent({
       enabled,
       onReply,
       inspect,
+      viewAgent,
       onBranch,
       editInput,
       allowBranchAfter,
@@ -439,7 +511,10 @@ function WorkspaceContent({
   }
   React.useEffect(() => {
     if (inspector) inspectorRef.current?.focus();
-  }, [inspector?.kind]);
+  }, [
+    inspector?.kind,
+    inspector?.kind === "subagents" ? inspector.workflowId : undefined,
+  ]);
   React.useEffect(() => {
     setInspector(null);
   }, [scope]);
@@ -897,7 +972,10 @@ function WorkspaceContent({
                   new: "Advanced new conversation",
                   connection: "Connection settings",
                   settings: "Settings",
-                  subagents: "Subagents",
+                  subagents:
+                    inspector.kind === "subagents" && inspector.workflowId
+                      ? "Agent activity"
+                      : "Subagents",
                   "workflow-permissions": "Workflow permissions",
                 }[inspector.kind]
               }
@@ -941,6 +1019,19 @@ function WorkspaceContent({
                 pending={pending}
                 hasOlder={hasOlder}
                 readHistory={readSubagentHistory}
+                workflowId={inspector.workflowId}
+                open={viewAgent}
+                back={() => open({ kind: "subagents" })}
+                renderActivity={(node, selected) => (
+                  <AgentActivity
+                    key={node.id}
+                    node={node}
+                    history={selected}
+                    active={Boolean(current?.active)}
+                    registry={stepRegistry}
+                    actions={actions}
+                  />
+                )}
               />
             )}
             {inspector.kind === "workflow-permissions" && workflowPermissions}

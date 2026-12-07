@@ -4,6 +4,7 @@ import type { HistoryItem, InputRequest, WorkflowState } from "./runner";
 import { resolveDisplay } from "./workflow-display";
 import { isChatRequest } from "./runner";
 import {
+  agentTaskText,
   isAgentReceiver,
   isAgentTargetTool,
   receivedAgentInput,
@@ -20,6 +21,7 @@ export type WorkflowNode = {
   parent?: WorkflowNode;
   spawn?: StepView;
   launch?: StepView;
+  agent?: { initialTask: string };
   entries: (StepView | WorkflowNode)[];
   requests: InputRequest[];
   status: string;
@@ -85,6 +87,8 @@ export function workflowTree(
   const calls = new Map<string, Launch[]>();
   const byId = new Map<string, StepView>();
   const sentTasks = new Map<string, string>();
+  const firstTasks = new Map<string, StepView>();
+  const confirmedStarts = new Map<string, { step: StepView; turn: string }>();
   const receivedTasks = new Map<string, string>();
   const pendingSteps = new Set(pending.map((request) => request.request_id));
   function node(id: string): WorkflowNode {
@@ -107,8 +111,11 @@ export function workflowTree(
     byId.set(step.id, step);
     const owner = node(step.workflow);
     if (step.state === "completed") {
-      if (step.kind === "agent.send")
-        sentTasks.set(text(step.input.agent_id), step.id);
+      if (step.kind === "agent.send") {
+        const recipient = text(step.input.agent_id);
+        sentTasks.set(recipient, step.id);
+        if (!firstTasks.has(recipient)) firstTasks.set(recipient, step);
+      }
       if (step.kind === "agent.receive" && typeof step.output === "string")
         receivedTasks.set(step.workflow, step.output);
     }
@@ -139,6 +146,16 @@ export function workflowTree(
     }
     if (step.kind === "llm.tool" && !pendingSteps.has(step.id)) {
       const tool = toolDescription(step);
+      if (
+        tool.name === "start_agent" &&
+        step.state === "completed" &&
+        !tool.failed
+      ) {
+        const result = object(toolPayload(tool.output));
+        const id = text(result.agent_id);
+        const turn = text(result.turn_id);
+        if (id && turn) confirmedStarts.set(id, { step, turn });
+      }
       if (["run_agent", "subworkflow"].includes(tool.name)) {
         const args = object(tool.arguments);
         const reference = text(args.reference).trim();
@@ -180,12 +197,40 @@ export function workflowTree(
     }
     owner.entries.push(step);
     if (step.kind === "workflow.complete")
-      owner.status = step.state === "failed" ? "Failed" : "Completed";
+      owner.status =
+        step.state === "failed"
+          ? "Failed"
+          : step.state === "cancelled"
+            ? "Cancelled"
+            : "Completed";
   }
   for (const request of pending)
     node(request.workflow_id || "").requests.push(request);
   for (const value of nodes.values()) {
-    if (value.workflow)
+    const start = confirmedStarts.get(value.id);
+    const launch =
+      start?.step.workflow === value.parent?.id ? start?.step : undefined;
+    if (
+      value.spawn &&
+      (value.spawn.operation.persistent_agent === true || launch)
+    ) {
+      if (launch) value.launch = launch;
+      const send =
+        launch && start ? byId.get(start.turn) : firstTasks.get(value.id);
+      const task =
+        send?.kind === "agent.send" &&
+        send.state === "completed" &&
+        send.workflow === value.parent?.id &&
+        send.input.agent_id === value.id
+          ? send.input.input
+          : launch && object(toolDescription(launch).arguments).input;
+      value.agent = { initialTask: agentTaskText(task || undefined) };
+      value.label =
+        text(value.spawn.operation.description).trim() ||
+        value.workflow?.presentation?.short_name ||
+        value.workflow?.name ||
+        "Subagent";
+    } else if (value.workflow)
       value.label = resolveDisplay(
         value.workflow,
         value.label,
@@ -244,6 +289,21 @@ export function workflowTree(
             entry = { ...entry, agentTarget: { name, description } };
         }
       }
+      if (
+        !("entries" in entry) &&
+        value.agent &&
+        entry.kind === "agent.reply" &&
+        entry.state === "completed" &&
+        entry.input.result !== undefined
+      )
+        entry = {
+          ...entry,
+          agentInput: {
+            kind: "reply",
+            position: entry.item.position,
+            payload: entry.input.result,
+          },
+        };
       const anchor = "entries" in entry ? entry.spawn : entry;
       if (!anchor || anchor.input.steering === true) return [entry];
       const raw = object(anchor.item.step);
@@ -330,6 +390,30 @@ function sameRequests(previous: InputRequest[], next: InputRequest[]) {
 }
 
 export type WorkflowProjection = ReturnType<typeof workflowProjection>;
+
+export function workflowNode(
+  root: WorkflowNode | undefined,
+  id: string,
+): WorkflowNode | undefined {
+  if (root?.id === id) return root;
+  for (const entry of root?.entries ?? []) {
+    if ("entries" in entry) {
+      const found = workflowNode(entry, id);
+      if (found) return found;
+    }
+  }
+}
+
+export function workflowRecords(node: WorkflowNode): HistoryItem[] {
+  return [
+    ...new Set([
+      ...[node.spawn, node.launch].flatMap((step) => (step ? [step.item] : [])),
+      ...node.entries.flatMap((entry) =>
+        "entries" in entry ? [] : [entry.item],
+      ),
+    ]),
+  ];
+}
 
 export function projectedStep(
   nodes: WorkflowNode[],

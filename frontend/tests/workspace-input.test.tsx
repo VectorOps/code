@@ -51,6 +51,7 @@ vitest.test.each([true, false])(
             kind: "workflow.spawn",
             child_workflow_id: child,
             description,
+            persistent_agent: true,
           },
           outcome: { kind: "completed" },
         },
@@ -92,7 +93,7 @@ vitest.test.each([true, false])(
           id: "helper-work",
           workflow_id: "helper",
           operation: { kind: "llm.generate" },
-          outcome: { kind: "streaming" },
+          outcome: { kind: "streaming", state: "Checking evidence now" },
         },
       },
       {
@@ -209,9 +210,30 @@ vitest.test.each([true, false])(
       .toBeTruthy();
     vitest.expect(panel.queryByText("Completed work")).toBeNull();
     vitest.expect(panel.queryByText("Discarded branch")).toBeNull();
+    await user.click(
+      within(helper).getByRole("button", { name: /Helper Check evidence/ }),
+    );
     vitest
-      .expect(panel.getAllByRole("button"))
-      .toEqual([panel.getByRole("button", { name: "Close inspector" })]);
+      .expect(panel.getByRole("heading", { name: "Agent activity" }))
+      .toBeTruthy();
+    vitest.expect(panel.getByText("Checking evidence now")).toBeTruthy();
+    await user.click(panel.getByRole("button", { name: "Back to Subagents" }));
+    vitest
+      .expect(panel.getByRole("heading", { name: "Subagents" }))
+      .toBeTruthy();
+    await user.click(
+      panel.getByRole("button", { name: /Coding worker Review the changes/ }),
+    );
+    const helperCard = panel
+      .getByText("Check evidence")
+      .closest(".agent-card")!;
+    await user.click(
+      within(helperCard as HTMLElement).getByRole("button", {
+        name: "View activity",
+      }),
+    );
+    vitest.expect(panel.getByText("Checking evidence now")).toBeTruthy();
+    await user.click(panel.getByRole("button", { name: "Back to Subagents" }));
     vitest.expect(readSubagentHistory.mock.calls).toEqual([
       [session.execution_id, "finished", undefined],
       [session.execution_id, "finished", "older"],

@@ -18,14 +18,28 @@ export type StepView = ReturnType<typeof activity> & {
 type AgentInput =
   | { kind: "user" }
   | { kind: "task"; label: string; payload?: Json }
+  | { kind: "reply"; payload: Json }
   | { kind: "results"; results: WorkerResult[] };
 
 type WorkerResult = {
   label: string;
+  agentId: string;
   status: "Succeeded" | "Failed" | "Cancelled" | "Unavailable";
   summary?: string;
   payload?: Json;
 };
+
+export function agentTaskText(input: Json | undefined): string {
+  return (text(object(input).task) || messageText(input)).trim();
+}
+
+export function agentResultText(payload: Json | undefined): string {
+  return (
+    messageText(payload) ||
+    text(object(payload).text) ||
+    text(object(payload).summary)
+  );
+}
 
 export function isAgentReceiver(step: StepView): boolean {
   return ["agent.input", "agent.drain", "agent.receive"].includes(step.kind);
@@ -97,13 +111,24 @@ function workerResult(
       completion.state === "completed" &&
       completion.input.result !== undefined
     )
-      return { label, status: "Succeeded", payload: completion.input.result };
+      return {
+        label,
+        agentId,
+        status: "Succeeded",
+        payload: completion.input.result,
+      };
     if (completion.kind === "workflow.complete") {
       if (completion.state === "cancelled")
-        return { label, status: "Cancelled", summary: "Worker stopped." };
+        return {
+          label,
+          agentId,
+          status: "Cancelled",
+          summary: "Worker stopped.",
+        };
       if (completion.state === "failed")
         return {
           label,
+          agentId,
           status: "Failed",
           summary:
             ref.turn_id === null
@@ -113,6 +138,7 @@ function workerResult(
       if (completion.state === "completed")
         return {
           label,
+          agentId,
           status: "Failed",
           summary: "Worker exited without replying.",
         };
@@ -120,6 +146,7 @@ function workerResult(
   }
   return {
     label,
+    agentId,
     status: "Unavailable",
     summary: "Worker result is not available in this history.",
   };

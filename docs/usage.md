@@ -14,11 +14,10 @@ Select **New conversation** to start the default workflow. Enter a task, then pr
 
 Tool requests that need permission appear in the conversation. Review the action and its scope before approving it. Manage permission rules in **Settings > Tool permissions**.
 
-Delegated tasks and worker results appear as one-line summaries. Select a summary to read the full message.
-Select **Start Agent** in the conversation to see the subagent's initial task and whether Runner confirmed the launch. Worker results appear separately.
-If the parent workflow hides worker transcripts, the conversation shows only the worker headers. Pending approvals are available through **Review**, and workflow failures remain visible.
+Each persistent subagent has one card in the conversation with its name, status, and initial task. Select **Expand task** or **Expand result** to read the full message. Results appear where the parent received them.
+Select **View activity** on a subagent card or result to inspect the worker's transcript. Pending approvals are still available through **Review**. With the Debug interface enabled, expanding the task also shows the worker's recorded steps.
 
-Select **Subagents** next to **Settings** to see the current workflow and its active subworkflows. The read-only tree includes workers waiting for another task, even when the coordinator is paused.
+Select **Subagents** next to **Settings** to see the current workflow and its active subworkflows, including workers waiting for another task. Select a worker to open its activity, or **Back to Subagents** to return to the tree.
 
 In **Settings > Workflows > Coordinator delegation**, choose **One-shot workflows** for work the coordinator runs once and **Persistent subagents** for workers it can reuse across tasks. Enter a workflow reference to add a hidden workflow. Select **Apply** with an empty list to disable that mode, or **Reset** to restore the startup configuration. Changes apply to new coordinator runs. The built-in Subagent uses `medium` under **LLM profiles**.
 

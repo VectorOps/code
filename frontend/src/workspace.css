@@ -403,14 +403,17 @@
     @apply flex items-start gap-2 py-1 text-sm text-neutral-900;
     overflow-wrap: anywhere;
   }
+  button.subagent-row {
+    @apply w-full text-left font-normal;
+  }
   .subagent-row > .status-icon {
     @apply mt-0.5;
   }
   .subagent-row strong,
-  .subagent-row > div > span {
+  .subagent-row-copy > span {
     @apply block;
   }
-  .subagent-row > div > span {
+  .subagent-row-copy > span {
     @apply text-xs text-neutral-600;
   }
   .decision-card {

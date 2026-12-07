@@ -86,16 +86,13 @@ test("frontend CSS preserves global layer order and appearance overrides", async
   const feedItem = lastRule(css, ".feed-item");
   assert.match(feedItem, /content-visibility:\s*visible/);
   assert.doesNotMatch(feedItem, /contain-intrinsic-size:/);
-  assert.doesNotMatch(css, /\.agent-input-rows\s*>\s*details\s*>\s*summary/);
-  const agentPreview = lastRule(css, ".agent-input-preview");
-  assert.match(agentPreview, /white-space:\s*nowrap/);
-  assert.match(agentPreview, /text-overflow:\s*ellipsis/);
-  for (const selector of [
-    ".agent-input-preview",
-    ".agent-input-payload",
-    ".agent-result-status",
-  ])
-    assert.doesNotMatch(lastRule(css, selector), /\bcolor:/);
+  const agentPreview = lastRule(css, ".agent-markdown[data-preview]");
+  assert.match(agentPreview, /overflow:\s*hidden/);
+  assert.match(agentPreview, /max-block-size:\s*3rem/);
+  assert.match(
+    lastRule(css, '.agent-markdown[data-preview="3"]'),
+    /max-block-size:\s*4\.5rem/,
+  );
   const historyDialog = lastRule(css, ".prompt-history-dialog");
   assert.match(
     historyDialog,

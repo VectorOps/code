@@ -13,15 +13,25 @@
   .agent-input-rows {
     @apply min-w-0 flex-1;
   }
-  .agent-input-preview {
-    @apply truncate font-normal;
+  .agent-message + .agent-message {
+    @apply mt-2 border-t border-neutral-200 pt-2;
   }
-  .agent-input-rows > details[open] .agent-input-preview {
-    display: none;
-  }
-  .agent-input-payload {
-    @apply my-1 ml-5 pl-3 py-1;
+  .agent-message-heading {
+    @apply flex flex-wrap items-center gap-2;
     overflow-wrap: anywhere;
+  }
+  .agent-markdown {
+    @apply my-1;
+  }
+  .agent-markdown[data-preview] {
+    @apply overflow-hidden;
+    max-block-size: 3rem;
+  }
+  .agent-markdown[data-preview="3"] {
+    max-block-size: 4.5rem;
+  }
+  .agent-text-toggle {
+    @apply px-1.5 py-0.5 text-xs;
   }
   .agent-result-status {
     @apply shrink-0 text-xs;
@@ -62,8 +72,7 @@
   .tool-group > details > summary {
     @apply cursor-pointer;
   }
-  .tool-group > details,
-  .agent-input-rows > details {
+  .tool-group > details {
     @apply p-0;
   }
   .tool-group-heading {

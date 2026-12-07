@@ -9,6 +9,8 @@ export type StepActions = {
   pending: InputRequest[];
   enabled: boolean;
   inspect: (id: string) => void;
+  viewAgent?: (workflowId: string) => void;
+  requestScope?: string;
   rootWorkflowId?: string;
   workflowFailed?: boolean;
   worktreeId?: string;

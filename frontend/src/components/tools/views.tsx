@@ -1,11 +1,15 @@
 import { object, text, type Json } from "../../models/json";
-import { messageText } from "../../models/activity";
-import { toolFailureMessage, toolPayload } from "../../models/steps";
+import {
+  agentTaskText,
+  toolFailureMessage,
+  toolPayload,
+} from "../../models/steps";
 import type { ToolProps, ToolView } from "./factory";
 import { memo, type ReactNode } from "react";
 import { HighlightedCode } from "../HighlightedCode";
 import { CodeBlock } from "../CodeBlock";
 import { LazyDetails } from "../LazyDetails";
+import { MarkdownBody } from "../MarkdownBody";
 import { DebugOnly, useDebug } from "../Diagnostics";
 
 function Summary({ items, fallback }: { items: string[]; fallback: string }) {
@@ -232,21 +236,13 @@ export function StopAgentDetails({ tool }: ToolProps) {
   );
 }
 
-function sentTaskText(tool: ToolView): string {
-  const input = object(tool.arguments).input;
-  return (text(object(input).task) || messageText(input)).trim();
-}
-
 export function AgentTaskSummary({ tool }: ToolProps) {
   const label = agentTargetLabel(tool);
-  const task = sentTaskText(tool);
-  return (
-    <Summary items={[task ? `${label}: ${task}` : label]} fallback="Subagent" />
-  );
+  return <Summary items={[label]} fallback="Subagent" />;
 }
 
 export function AgentTaskDetails({ tool }: ToolProps) {
-  const task = sentTaskText(tool);
+  const task = agentTaskText(object(tool.arguments).input);
   const result = object(payload(tool));
   const sent = !tool.failed && Boolean(text(result.turn_id));
   const outcome =
@@ -263,9 +259,7 @@ export function AgentTaskDetails({ tool }: ToolProps) {
       request={
         <>
           <h3>Task for {agentTargetLabel(tool)}</h3>
-          <p className="whitespace-pre-wrap">
-            {task || "No task text recorded."}
-          </p>
+          <MarkdownBody message={task || "No task text recorded."} />
         </>
       }
     >

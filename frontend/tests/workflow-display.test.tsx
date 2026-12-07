@@ -409,11 +409,18 @@ test("Send Agent shows the recipient and task without the internal identifiers",
   ];
   const states = { child: { ...child, name: "Coding worker" } };
   const view = feed(history, states);
+  const row = view
+    .getByText("Task for Review desktop")
+    .closest(".agent-message")!;
   expect(
-    view.getByText(
-      "Coding worker · Review desktop: Check startup Include test evidence",
-    ),
+    within(row as HTMLElement).getByText("Check startup Include test evidence"),
   ).toBeTruthy();
+  fireEvent.click(
+    within(row as HTMLElement).getByRole("button", { name: "Expand task" }),
+  );
+  expect(
+    row.querySelector(".agent-markdown")?.hasAttribute("data-preview"),
+  ).toBe(false);
   expect(view.queryByText(/agent_id|private-turn/)).toBeNull();
   view.unmount();
 
@@ -452,7 +459,7 @@ test.each([true, false])(
               arguments: {
                 reference: "builtin:subagent",
                 label: "Desktop reviewer",
-                input: { task: "Check startup\nInclude test evidence" },
+                input: { task: "**Check startup**\n\nInclude test evidence" },
               },
             },
           },
@@ -483,9 +490,19 @@ test.each([true, false])(
       : {};
     const label = `${confirmed ? "Coding worker" : "Subagent"} · Desktop reviewer`;
     const view = feed(history, states);
+    const row = view
+      .getByText("Check startup")
+      .closest(".feed-entry, .agent-card")!;
+    expect(view.getByText("Check startup").tagName).toBe("STRONG");
     expect(
-      view.getByText(`${label}: Check startup Include test evidence`),
+      within(row as HTMLElement).getByText("Desktop reviewer"),
     ).toBeTruthy();
+    expect(view.getAllByRole("button", { name: "Expand task" })).toHaveLength(
+      1,
+    );
+    expect(Boolean(row.closest(".agent-card"))).toBe(confirmed);
+    if (!confirmed)
+      expect(within(row as HTMLElement).getByText("Starting")).toBeTruthy();
     expect(
       view.queryByText(/builtin:subagent|agent_id|private-turn/),
     ).toBeNull();
@@ -501,9 +518,8 @@ test.each([true, false])(
     expect(
       details.getByRole("heading", { name: `Task for ${label}` }),
     ).toBeTruthy();
-    expect(
-      details.getByText("Check startup Include test evidence").textContent,
-    ).toBe("Check startup\nInclude test evidence");
+    expect(details.getByText("Check startup").tagName).toBe("STRONG");
+    expect(details.getByText("Include test evidence")).toBeTruthy();
     expect(
       details.getByText(
         confirmed

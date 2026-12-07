@@ -1,46 +1,51 @@
 import { memo } from "react";
-import { messageText } from "../../models/activity";
+import {
+  agentResultText,
+  agentTaskText,
+  approvalFor,
+  toolDescription,
+} from "../../models/steps";
 import { object, text } from "../../models/json";
-import { LazyDetails } from "../LazyDetails";
-import { MarkdownBody } from "../MarkdownBody";
+import { MarkdownDisclosure } from "../MarkdownDisclosure";
 import { useStepBranchControls } from "../StepBranchControls";
 import { StepCard } from "./StepCard";
+import { ToolStep } from "./ToolStep";
 import type { StepProps } from "./registry";
 
 function AgentMessage({
   label,
   message,
-  markdown = false,
+  disclosure,
   status,
+  viewActivity,
 }: {
   label: string;
   message: string;
-  markdown?: boolean;
+  disclosure: "task" | "result";
   status?: string;
+  viewActivity?: () => void;
 }) {
-  const firstLine = message.trimStart().split("\n", 1)[0].trimEnd();
-  const preview =
-    firstLine.length > 96 ? `${firstLine.slice(0, 96)}…` : firstLine;
   return (
-    <LazyDetails
-      summary={
-        <span className="tool-group-heading">
-          <span className="truncate font-normal">{label}</span>
-          {status && <span className="agent-result-status">{status}</span>}
-          <span className="agent-input-preview">{preview}</span>
-        </span>
-      }
-    >
-      {() => (
-        <div className="agent-input-payload">
-          {markdown ? (
-            <MarkdownBody message={message} />
-          ) : (
-            <div className="whitespace-pre-wrap">{message}</div>
-          )}
-        </div>
-      )}
-    </LazyDetails>
+    <div className="agent-message">
+      <div className="agent-message-heading">
+        <strong>{label}</strong>
+        {status && <span className="agent-result-status">{status}</span>}
+        {viewActivity && (
+          <button
+            type="button"
+            className="quiet-button agent-text-toggle"
+            onClick={viewActivity}
+          >
+            View activity
+          </button>
+        )}
+      </div>
+      <MarkdownDisclosure
+        message={message}
+        label={disclosure}
+        lines={disclosure === "result" ? 3 : 2}
+      />
+    </div>
   );
 }
 
@@ -58,26 +63,38 @@ export const AgentInputStep = memo(function AgentInputStep({
           {input.kind === "task" ? (
             <AgentMessage
               label={`Delegated task · ${input.label}`}
+              disclosure="task"
               message={
                 input.payload === undefined
                   ? "Task details are not available in this history."
-                  : text(object(input.payload).task) ||
-                    messageText(input.payload) ||
+                  : agentTaskText(input.payload) ||
                     "This task has no message text."
+              }
+            />
+          ) : input.kind === "reply" ? (
+            <AgentMessage
+              label="Reply to parent"
+              disclosure="result"
+              message={
+                agentResultText(input.payload) ||
+                "This reply has no message text."
               }
             />
           ) : (
             input.results.map((result, index) => (
               <AgentMessage
                 key={index}
-                label={`Worker result · ${result.label}`}
-                markdown
+                label={`Result from ${result.label}`}
+                disclosure="result"
                 status={result.status}
+                viewActivity={
+                  result.agentId && actions.viewAgent
+                    ? () => actions.viewAgent?.(result.agentId)
+                    : undefined
+                }
                 message={
                   result.summary ||
-                  messageText(result.payload) ||
-                  text(object(result.payload).text) ||
-                  text(object(result.payload).summary) ||
+                  agentResultText(result.payload) ||
                   "This result has no message text."
                 }
               />
@@ -90,3 +107,56 @@ export const AgentInputStep = memo(function AgentInputStep({
     </StepCard>
   );
 });
+
+export function AgentCallStep({ step, actions }: StepProps) {
+  const branch = useStepBranchControls(step, actions);
+  if (approvalFor(step, actions.pending))
+    return <ToolStep step={step} actions={actions} />;
+  const tool = toolDescription(step);
+  const args = object(tool.arguments);
+  const worker =
+    tool.agentTarget?.description ||
+    text(args.label) ||
+    tool.agentTarget?.name ||
+    "subagent";
+  const start = tool.name === "start_agent";
+  const status = start
+    ? tool.failed
+      ? "Failed to start"
+      : tool.state === "cancelled"
+        ? "Launch cancelled"
+        : ["pending", "streaming"].includes(tool.state)
+          ? "Starting"
+          : undefined
+    : tool.failed
+      ? "Send failed"
+      : tool.state === "cancelled"
+        ? "Send cancelled"
+        : undefined;
+  return (
+    <StepCard
+      className="tool-group"
+      diagnostic={false}
+      inspect={() => actions.inspect(step.id)}
+    >
+      <div className="agent-input-layout">
+        <div className="agent-input-rows">
+          <AgentMessage
+            label={
+              start
+                ? worker === "subagent"
+                  ? "Subagent"
+                  : worker
+                : `Task for ${worker}`
+            }
+            disclosure="task"
+            status={status}
+            message={agentTaskText(args.input) || "No task text recorded."}
+          />
+        </div>
+        {branch.icons}
+      </div>
+      {branch.editor}
+    </StepCard>
+  );
+}

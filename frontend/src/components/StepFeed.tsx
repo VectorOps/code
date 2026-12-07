@@ -20,6 +20,8 @@ import { StatusIcon } from "./StatusIcon";
 import * as presentation from "../models/workflow-display";
 import { toolDescription, type StepView } from "../models/steps";
 import { useDebug } from "./Diagnostics";
+import { MarkdownDisclosure } from "./MarkdownDisclosure";
+import { DebugSteps } from "./DebugSteps";
 
 function displayStyle(
   display: presentation.WorkflowDisplay,
@@ -31,8 +33,8 @@ function displayStyle(
     : undefined;
 }
 
-function requestId(request: InputRequest) {
-  return `decision-${request.execution_id}-${request.request_id}`;
+function requestId(request: InputRequest, scope = "") {
+  return `decision-${scope}${request.execution_id}-${request.request_id}`;
 }
 
 function InlineDecision({
@@ -46,7 +48,7 @@ function InlineDecision({
   return (
     <FocusRegion
       mode="protected"
-      id={requestId(request)}
+      id={requestId(request, actions.requestScope)}
       tabIndex={-1}
       aria-label={`Input required: ${request.channel}`}
     >
@@ -183,6 +185,56 @@ function WorkflowBranch({
   );
 }
 
+function SubagentCard({
+  node,
+  actions,
+  active,
+  debugSteps,
+}: {
+  node: WorkflowNode;
+  actions: StepActions;
+  active: boolean;
+  debugSteps?: React.ReactNode;
+}) {
+  const status = workflows.workflowStatus(
+    node,
+    active,
+    workflows.workflowRequests(node).length,
+  );
+  const name = node.workflow?.name || "Subagent";
+  return (
+    <section
+      className="tool-group agent-card feed-item"
+      data-history-position={node.spawn?.item.position}
+      data-history-key={`workflow:${node.id}`}
+    >
+      <div className="agent-message-heading">
+        <strong>{node.label}</strong>
+        {node.label !== name && <span>{name}</span>}
+        <StatusIcon {...status} label="Child workflow status" />
+        {actions.viewAgent && (
+          <button
+            type="button"
+            className="quiet-button agent-text-toggle"
+            onClick={() => actions.viewAgent?.(node.id)}
+          >
+            View activity
+          </button>
+        )}
+      </div>
+      <MarkdownDisclosure
+        message={
+          node.agent?.initialTask ||
+          "Initial task is not available in the loaded history."
+        }
+        label="task"
+      >
+        {debugSteps}
+      </MarkdownDisclosure>
+    </section>
+  );
+}
+
 function WorkflowContents({
   node,
   registry,
@@ -247,7 +299,21 @@ function WorkflowContents({
               />
             </div>
           );
-        if ("entries" in entry)
+        if ("entries" in entry) {
+          if (entry.agent)
+            return (
+              <SubagentCard
+                key={entry.id}
+                node={entry}
+                actions={actions}
+                active={active}
+                debugSteps={
+                  debug ? (
+                    <DebugSteps history={workflows.workflowRecords(entry)} />
+                  ) : undefined
+                }
+              />
+            );
           return (
             <WorkflowBranch
               key={entry.id}
@@ -270,6 +336,7 @@ function WorkflowContents({
               )}
             />
           );
+        }
         const request = entry.agentInput
           ? undefined
           : node.requests.find((value) => value.request_id === entry.id);
@@ -310,7 +377,9 @@ function WorkflowContents({
               }
               data-history-key={entry.id}
               key={entry.id}
-              id={request ? requestId(request) : undefined}
+              id={
+                request ? requestId(request, actions.requestScope) : undefined
+              }
               tabIndex={request ? -1 : undefined}
             >
               {presentation.displayKind(entry) === "message" &&
@@ -349,6 +418,7 @@ type FeedProps = {
   active: boolean;
   grouping?: ToolGrouping;
   projection?: workflows.WorkflowProjection;
+  root?: WorkflowNode;
   onReview?: () => void;
 };
 
@@ -370,12 +440,17 @@ function FeedContents({
   active,
   grouping = defaultToolGrouping,
   projection,
+  root,
   onReview,
 }: FeedProps) {
   const debug = useDebug();
   const roots = React.useMemo(
-    () => projection?.roots ?? workflows.workflowTree(history, actions.pending),
-    [history, actions.pending, projection],
+    () =>
+      root
+        ? [root]
+        : (projection?.roots ??
+          workflows.workflowTree(history, actions.pending)),
+    [root, history, actions.pending, projection],
   );
   const requests = React.useMemo(() => {
     const requests: {
@@ -387,6 +462,7 @@ function FeedContents({
     function collect(
       node: WorkflowNode,
       parent?: presentation.WorkflowDisplay,
+      insideAgentCard = false,
     ) {
       const display = presentation.resolveDisplay(
         node.workflow,
@@ -400,11 +476,12 @@ function FeedContents({
           request,
           path: workflows.workflowPath(node),
           node,
-          hidden: display.hidden,
+          hidden: display.hidden || insideAgentCard,
         })),
       );
       node.entries.forEach((entry) => {
-        if ("entries" in entry) collect(entry, display);
+        if ("entries" in entry)
+          collect(entry, display, insideAgentCard || Boolean(entry.agent));
       });
     }
     roots.forEach((root) => collect(root));
@@ -415,16 +492,18 @@ function FeedContents({
   const [hiddenReview, setHiddenReview] = React.useState<string | null>(null);
   React.useLayoutEffect(() => {
     if (!reviewing) return;
-    const target = document.getElementById(requestId(reviewing));
+    const target = document.getElementById(
+      requestId(reviewing, actions.requestScope),
+    );
     if (!target) return;
     target.focus({ preventScroll: true });
     target.scrollIntoView?.({ block: "center", behavior: "smooth" });
     setReviewing(null);
-  }, [reviewing]);
+  }, [reviewing, actions.requestScope]);
   function review(request: InputRequest, node: WorkflowNode, hidden: boolean) {
     onReview?.();
     if (hidden) {
-      const id = requestId(request);
+      const id = requestId(request, actions.requestScope);
       setHiddenReview(id === hiddenReview ? null : id);
       if (id !== hiddenReview) setReviewing(request);
       return;
@@ -446,9 +525,11 @@ function FeedContents({
         >
           <strong role="status">Needs your input ({requests.length})</strong>
           {requests.map(({ request, path, node, hidden }) => {
-            const open = hidden && hiddenReview === requestId(request);
+            const open =
+              hidden &&
+              hiddenReview === requestId(request, actions.requestScope);
             return (
-              <React.Fragment key={requestId(request)}>
+              <React.Fragment key={requestId(request, actions.requestScope)}>
                 <div>
                   <span>
                     {request.channel}
@@ -493,6 +574,13 @@ function FeedContents({
           No messages yet. Internal workflow activity is available in Debug
           steps.
         </p>
+      )}
+      {root && debug && (
+        <DebugSteps
+          history={history.filter(
+            (item) => object(item.step).workflow_id === root.id,
+          )}
+        />
       )}
     </>
   );

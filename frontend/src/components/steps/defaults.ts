@@ -1,5 +1,5 @@
-import { isUserResponse } from "../../models/steps";
-import { AgentInputStep } from "./AgentInputStep";
+import { isUserResponse, toolDescription } from "../../models/steps";
+import { AgentCallStep, AgentInputStep } from "./AgentInputStep";
 import { AssistantStep } from "./AssistantStep";
 import { EchoStep } from "./EchoStep";
 import { ToolStep } from "./ToolStep";
@@ -22,6 +22,13 @@ export const defaultStepRegistry = new StepRegistry([
     component: AssistantStep,
   },
   {
+    id: "agent-call",
+    matches: (step) =>
+      step.kind === "llm.tool" &&
+      ["start_agent", "send_agent"].includes(toolDescription(step).name),
+    component: AgentCallStep,
+  },
+  {
     id: "tool",
     matches: (step) => step.kind === "llm.tool",
     component: ToolStep,
@@ -30,7 +37,7 @@ export const defaultStepRegistry = new StepRegistry([
   {
     id: "agent-input",
     matches: (step) =>
-      step.agentInput?.kind === "task" || step.agentInput?.kind === "results",
+      Boolean(step.agentInput && step.agentInput.kind !== "user"),
     component: AgentInputStep,
   },
 ]);
