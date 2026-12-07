@@ -15,6 +15,7 @@ type Navigation = {
 export function usePromptRecall(
   api: PromptHistoryApi | undefined,
   scope: string,
+  executionId: string,
   value: string,
   restore: (text: string, edge: "start" | "end") => void,
 ) {
@@ -33,13 +34,13 @@ export function usePromptRecall(
     reset();
     setError("");
     return reset;
-  }, [api, scope]);
+  }, [api, scope, executionId]);
   React.useLayoutEffect(() => {
     if (navigation.current && navigation.current.recalled !== value) reset();
   }, [value]);
 
   async function older() {
-    if (!api || loading.current) return;
+    if (!api || !executionId || loading.current) return;
     const current = (navigation.current ??= {
       draft: value,
       entries: [],
@@ -50,7 +51,12 @@ export function usePromptRecall(
       const request = generation.current;
       loading.current = true;
       try {
-        const page = await api.list({ before: current.before, limit: 1 });
+        const page = await api.list({
+          scope: "session",
+          execution_id: executionId,
+          before: current.before,
+          limit: 1,
+        });
         if (request !== generation.current) return;
         current.entries.push(...page.entries);
         current.before = page.next_before;

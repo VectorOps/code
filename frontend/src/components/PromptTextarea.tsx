@@ -130,7 +130,13 @@ export function PromptTextarea({
     element?.focus({ preventScroll: true });
     element?.setSelectionRange(position, position);
   }
-  const recall = usePromptRecall(historyApi, scope, value, restore);
+  const recall = usePromptRecall(
+    historyApi,
+    scope,
+    executionId,
+    value,
+    restore,
+  );
   const completionId = React.useId();
   const files = useFileCompletion({
     api: fileSearch,
@@ -331,6 +337,7 @@ export function PromptTextarea({
               }
             } else if (
               historyApi &&
+              executionId &&
               !event.shiftKey &&
               !event.ctrlKey &&
               !event.metaKey &&
@@ -358,8 +365,8 @@ export function PromptTextarea({
       <span className="sr-only" id="message-draft-help">
         {editMode ? "Enter saves. Escape cancels." : "Enter sends."} Shift, Alt,
         Ctrl, or Cmd+Enter adds a line. Up on the first line and Down on the
-        last line recall global prompts. Ctrl+R searches this chat's prompt
-        history. Cmd+R searches global prompt history.
+        last line recall prompts from this chat. Ctrl+R searches this chat's
+        prompt history. Cmd+R searches global prompt history.
         {fileSearch &&
           " Type @ to find workspace files. Use Up and Down to select, Tab or Enter to insert, and Escape to dismiss."}
       </span>

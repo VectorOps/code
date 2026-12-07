@@ -47,7 +47,7 @@ Search covers loaded conversations in the selected view. Use **All** to search h
 | Enter | Send when sending is available |
 | Shift, Alt, Ctrl, or Cmd + Enter | Insert a newline |
 | Ctrl+J | Insert a newline |
-| Up on the first visual line | Recall an older submitted prompt |
+| Up on the first visual line | Recall an older submitted prompt from this chat |
 | Down on the last visual line | Recall a newer prompt, then restore the draft |
 | Ctrl+R or Cmd+R | Search prompt history from the message box or conversation |
 | Ctrl+N or Cmd+N | Start the default workflow |
@@ -55,7 +55,7 @@ Search covers loaded conversations in the selected view. Use **All** to search h
 
 Enter does not stop or resume a workflow. Multiline paste stays multiline, and confirming text with an input method does not submit it.
 
-Prompt recall uses submitted text across projects and conversations on the same host account. The search dialog has **Global**, **This project**, and **This chat** filters. Search ignores letter case and treats the query as literal text. Repeated text appears once at its latest position within the selected scope.
+The arrow keys only recall prompts from the current chat. To find prompts across projects and conversations on the same host account, open the search dialog and choose **Global**. The dialog also has **This project** and **This chat** filters. Search ignores letter case and treats the query as literal text. Repeated text appears once at its latest position within the selected scope.
 
 Choose a result to restore its text without sending it or importing attachments. Press **Escape** to keep the current draft. Ctrl/Cmd+R opens search rather than refreshing the page; in browser development, Ctrl/Cmd+Shift+R remains available for a hard refresh.
 

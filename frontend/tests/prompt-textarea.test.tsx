@@ -10,12 +10,12 @@ import type {
 } from "../src/communication/prompt-history";
 import { RunnerConnection } from "../src/communication/websocket";
 
-function entry(id: number, text: string): PromptEntry {
+function entry(id: number, text: string, executionId = "chat-a"): PromptEntry {
   return {
     id,
     text,
     project_id: "/host/project",
-    execution_id: "old-chat",
+    execution_id: executionId,
     timestamp: "2026-01-01T00:00:00Z",
   };
 }
@@ -28,7 +28,7 @@ function setup(initial = "Current draft") {
     .spyOn(api, "list")
     .mockResolvedValue({ entries: [], next_before: null });
   const submit = vitest.vi.fn();
-  function Input({ scope = "chat-a" }: { scope?: string }) {
+  function Input({ executionId = "chat-a" }: { executionId?: string }) {
     const [value, change] = React.useState(initial);
     const ref = React.useRef<HTMLTextAreaElement>(null);
     return (
@@ -41,8 +41,8 @@ function setup(initial = "Current draft") {
           submit={submit}
           selected
           historyApi={api}
-          executionId={scope}
-          scope={scope}
+          executionId={executionId}
+          scope={`workspace/${executionId}`}
         />
       </>
     );
@@ -58,7 +58,7 @@ vitest.afterEach(() => {
 });
 
 vitest.test(
-  "recalls global prompts lazily and restores the unsent draft",
+  "recalls prompts from this chat lazily and restores the unsent draft",
   async () => {
     const view = setup();
     view.list.mockResolvedValueOnce({
@@ -90,12 +90,59 @@ vitest.test(
     vitest.expect(view.input.value).toBe("Newest");
     testing.fireEvent.keyDown(view.input, { key: "ArrowDown" });
     vitest.expect(view.input.value).toBe("Current draft");
-    vitest
-      .expect(view.list.mock.calls)
-      .toEqual([[{ before: undefined, limit: 1 }], [{ before: 8, limit: 1 }]]);
+    vitest.expect(view.list.mock.calls).toEqual([
+      [
+        {
+          scope: "session",
+          execution_id: "chat-a",
+          before: undefined,
+          limit: 1,
+        },
+      ],
+      [{ scope: "session", execution_id: "chat-a", before: 8, limit: 1 }],
+    ]);
     vitest.expect(view.submit).not.toHaveBeenCalled();
   },
 );
+
+vitest.test(
+  "Up recalls the latest prompt in the newly selected chat",
+  async () => {
+    const view = setup("");
+    const entries = [
+      entry(2, "Latest in B", "chat-b"),
+      entry(1, "Latest in A"),
+    ];
+    view.list.mockImplementation(async (query) => ({
+      entries: (query?.scope === "session"
+        ? entries.filter((prompt) => prompt.execution_id === query.execution_id)
+        : entries
+      ).slice(0, query?.limit),
+      next_before: null,
+    }));
+
+    await testing.act(async () =>
+      testing.fireEvent.keyDown(view.input, { key: "ArrowUp" }),
+    );
+    vitest.expect(view.input.value).toBe("Latest in A");
+
+    view.rerender(<view.Input executionId="chat-b" />);
+    await testing.act(async () =>
+      testing.fireEvent.keyDown(view.input, { key: "ArrowUp" }),
+    );
+    vitest.expect(view.input.value).toBe("Latest in B");
+  },
+);
+
+vitest.test("Up does not query history without a chat", async () => {
+  const view = setup();
+  view.rerender(<view.Input executionId="" />);
+  await testing.act(async () =>
+    testing.fireEvent.keyDown(view.input, { key: "ArrowUp" }),
+  );
+  vitest.expect(view.list).not.toHaveBeenCalled();
+  vitest.expect(view.input.value).toBe("Current draft");
+});
 
 vitest.test(
   "arrows inside multiline text or a selection do not recall history",
@@ -195,12 +242,16 @@ vitest.test.each(["edit", "switch chat"])(
     let finish = (_page: PromptPage) => {};
     view.list.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     testing.fireEvent.keyDown(view.input, { key: "ArrowUp" });
-    if (action === "switch chat") view.rerender(<view.Input scope="chat-b" />);
-    testing.fireEvent.change(view.input, { target: { value: "New draft" } });
+    if (action === "switch chat")
+      view.rerender(<view.Input executionId="chat-b" />);
+    else
+      testing.fireEvent.change(view.input, { target: { value: "New draft" } });
     await testing.act(async () =>
       finish({ entries: [entry(1, "Stale")], next_before: null }),
     );
-    vitest.expect(view.input.value).toBe("New draft");
+    vitest
+      .expect(view.input.value)
+      .toBe(action === "switch chat" ? "Current draft" : "New draft");
   },
 );
 
