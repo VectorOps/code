@@ -1,15 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { object, text } from "../models/json";
+import type { ReactNode } from "react";
+import { text } from "../models/json";
 import type * as runner from "../models/runner";
-import { selectedHistory } from "../models/selected-history";
 import * as tree from "../models/workflow-tree";
 import { StatusIcon } from "./StatusIcon";
-
-export type ReadSubagentHistory = (
-  executionId: string,
-  beforeStepId: string,
-  cursor?: string,
-) => Promise<runner.HistoryPage>;
 
 function AgentRow({
   name,
@@ -69,6 +62,7 @@ function ActiveChildren({
             }
             description={
               text(child.spawn?.operation.description).trim() ||
+              child.subagent?.description ||
               child.workflow?.description
             }
             status={tree.workflowStatus(child, active, child.requests.length)}
@@ -89,8 +83,8 @@ export function SubagentsPanel({
   states,
   history,
   pending,
-  hasOlder,
-  readHistory,
+  loading,
+  failed,
   workflowId,
   open,
   renderActivity,
@@ -102,8 +96,8 @@ export function SubagentsPanel({
   states?: Record<string, runner.WorkflowState>;
   history: runner.HistoryItem[];
   pending: runner.InputRequest[];
-  hasOlder: boolean;
-  readHistory?: ReadSubagentHistory;
+  loading: boolean;
+  failed: boolean;
   workflowId?: string;
   open?: (id: string) => void;
   renderActivity?: (
@@ -116,77 +110,12 @@ export function SubagentsPanel({
   const showChildren =
     status === "paused" ||
     (active && !["completed", "failed", "cancelled"].includes(status));
-  const executionId = execution?.id;
-  const before =
-    (showChildren || workflowId) && hasOlder
-      ? text(object(history[0]?.step).id)
-      : "";
-  const [older, setOlder] = useState<{
-    before: string;
-    items: runner.HistoryItem[];
-    failed?: boolean;
-  }>();
-  useEffect(() => {
-    if (!readHistory || !executionId || !before) return;
-    let current = true;
-    async function load(read: ReadSubagentHistory, id: string) {
-      const items: runner.HistoryItem[] = [];
-      let cursor: string | undefined;
-      try {
-        do {
-          const page = await read(id, before, cursor);
-          if (!current) return;
-          items.push(...page.items);
-          cursor = page.next_cursor ?? undefined;
-        } while (cursor);
-        setOlder({ before, items });
-      } catch {
-        if (current) setOlder({ before, items: [], failed: true });
-      }
-    }
-    void load(readHistory, executionId);
-    return () => {
-      current = false;
-    };
-  }, [readHistory, executionId, before]);
-
-  const selected = useMemo(() => {
-    if (
-      !execution ||
-      !before ||
-      older?.before !== before ||
-      !older.items.length
-    )
-      return execution ? selectedHistory(history, execution) : history;
-    return selectedHistory([...older.items, ...history], execution);
-  }, [execution, before, older, history]);
-  const fullRoot = useMemo(() => {
-    if (
-      !execution ||
-      !before ||
-      older?.before !== before ||
-      !older.items.length
-    )
-      return root;
-    return tree.workflowProjection(
-      selected,
-      pending,
-      execution.root_workflow_id,
-      states,
-    ).roots[0];
-  }, [execution, before, older, selected, pending, states, root]);
   const rootId = execution?.root_workflow_id ?? session?.root_workflow_id;
-  const workflow =
-    fullRoot?.workflow ?? (rootId ? states?.[rootId] : undefined);
+  const workflow = root?.workflow ?? (rootId ? states?.[rootId] : undefined);
   const requestCount = pending.filter(
     (request) => request.workflow_id === rootId,
   ).length;
-  const worker = workflowId
-    ? tree.workflowNode(fullRoot, workflowId)
-    : undefined;
-  const loading = Boolean(
-    before && readHistory && executionId && older?.before !== before,
-  );
+  const worker = workflowId ? tree.workflowNode(root, workflowId) : undefined;
 
   return (
     <>
@@ -195,7 +124,7 @@ export function SubagentsPanel({
           {worker ? (
             <>
               <h3>{worker.label}</h3>
-              {renderActivity?.(worker, selected)}
+              {renderActivity?.(worker, history)}
             </>
           ) : (
             !loading && (
@@ -218,16 +147,14 @@ export function SubagentsPanel({
                   : { status }
               }
             />
-            {showChildren && fullRoot && (
-              <ActiveChildren node={fullRoot} active={active} open={open} />
+            {showChildren && root && (
+              <ActiveChildren node={root} active={active} open={open} />
             )}
           </li>
         </ul>
       )}
       {loading && <p role="status">Loading earlier subagents…</p>}
-      {before && older?.before === before && older.failed && (
-        <p role="status">Earlier subagents could not be loaded.</p>
-      )}
+      {failed && <p role="status">Earlier subagents could not be loaded.</p>}
     </>
   );
 }

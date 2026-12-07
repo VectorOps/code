@@ -133,6 +133,8 @@ export class RunnerApi {
     query: {
       limit: number;
       before_step_id?: string;
+      step_ids?: string[];
+      head_step_id?: string;
       cursor?: string;
     },
   ): Promise<models.HistoryPage> {

@@ -26,7 +26,11 @@ import { workflowDefaults } from "../models/workflow-input";
 import { WorktreesProvider } from "../components/Worktrees";
 import { useHistoryLimits } from "../hooks/useHistoryLimits";
 import { ProjectLlmSetup } from "../components/ProjectLlmSetup";
-import type { ReadSubagentHistory } from "../components/SubagentsPanel";
+import type {
+  ReadAgentActivity,
+  ReadSubagentHistory,
+  ReadHistoryReferences,
+} from "../hooks/useSubagentHistory";
 
 export function RunnerScreen({ initial }: { initial: ConnectionSettings }) {
   return (
@@ -50,6 +54,20 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
       ? (executionId: string) => api.executionDiskUsage(executionId)
       : undefined;
   }, [runner.api, runner.status]);
+  const readHistoryReferences = React.useMemo<
+    ReadHistoryReferences | undefined
+  >(() => {
+    const api = runner.api;
+    return api && runner.status === "Connected"
+      ? (executionId, headStepId, stepIds, cursor) =>
+          api.history(executionId, {
+            limit: stepIds.length,
+            head_step_id: headStepId,
+            step_ids: stepIds,
+            cursor,
+          })
+      : undefined;
+  }, [runner.api, runner.status]);
   const readSubagentHistory = React.useMemo<
     ReadSubagentHistory | undefined
   >(() => {
@@ -61,6 +79,13 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
             before_step_id: beforeStepId,
             cursor,
           })
+      : undefined;
+  }, [runner.api, runner.status]);
+  const readAgentActivity = React.useMemo<ReadAgentActivity | undefined>(() => {
+    const api = runner.api;
+    return api && runner.status === "Connected"
+      ? (executionId, headStepId) =>
+          api.history(executionId, { limit: 200, head_step_id: headStepId })
       : undefined;
   }, [runner.api, runner.status]);
   React.useLayoutEffect(
@@ -203,6 +228,8 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
         onDelete={runner.deleteExecution}
         loadDiskUsage={loadDiskUsage}
         readSubagentHistory={readSubagentHistory}
+        readHistoryReferences={readHistoryReferences}
+        readAgentActivity={readAgentActivity}
         onReply={runner.reply}
         onSteer={runner.steer}
         onRemoveSteering={runner.removeSteering}

@@ -45,6 +45,29 @@ export function isAgentReceiver(step: StepView): boolean {
   return ["agent.input", "agent.drain", "agent.receive"].includes(step.kind);
 }
 
+function resultReferences(step: StepView): (Json | undefined)[] {
+  const result = object(step.output);
+  if (step.kind === "agent.drain" && Array.isArray(step.output))
+    return step.output;
+  if (step.kind === "agent.input" && result.kind === "agent")
+    return [result.event];
+  return [];
+}
+
+export function agentReferences(
+  step: StepView,
+): { id: string; workflow: string }[] {
+  if (step.state !== "completed") return [];
+  if (step.kind === "agent.receive" && typeof step.output === "string")
+    return [{ id: step.output, workflow: "" }];
+  return resultReferences(step).flatMap((value) => {
+    const ref = object(value);
+    const id = text(ref.completion_step_id);
+    const workflow = text(ref.agent_id);
+    return id && workflow ? [{ id, workflow }] : [];
+  });
+}
+
 export function receivedAgentInput(
   step: StepView,
   position: number,
@@ -79,12 +102,7 @@ export function receivedAgentInput(
       },
     };
   }
-  const refs =
-    step.kind === "agent.drain" && Array.isArray(step.output)
-      ? step.output
-      : step.kind === "agent.input" && result.kind === "agent"
-        ? [result.event]
-        : [];
+  const refs = resultReferences(step);
   if (refs.length)
     return {
       ...step,

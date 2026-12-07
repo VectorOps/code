@@ -30,6 +30,223 @@ vitest.beforeEach(() => {
 
 vitest.afterEach(() => vitest.vi.unstubAllGlobals());
 
+vitest.test(
+  "trimmed launches and replies still resolve in the transcript and Subagents pane",
+  async () => {
+    const props = workspaceProps();
+    const spawn: HistoryItem = {
+      position: 1,
+      step: {
+        id: "worker-spawn",
+        workflow_id: "root",
+        operation: {
+          kind: "workflow.spawn",
+          child_workflow_id: "worker",
+          description: "Code reviewer",
+          persistent_agent: true,
+        },
+        outcome: { kind: "completed" },
+      },
+    };
+    const reply: HistoryItem = {
+      position: 2,
+      step: {
+        id: "reply",
+        workflow_id: "worker",
+        operation: {
+          kind: "agent.reply",
+          input: { result: "The changes pass review." },
+        },
+        outcome: { kind: "completed" },
+      },
+    };
+    const waiting: HistoryItem = {
+      position: 3,
+      step: {
+        id: "worker-wait",
+        previous_step_id: "reply",
+        workflow_id: "worker",
+        operation: { kind: "agent.receive", input: { slot: "tasks" } },
+        outcome: { kind: "pending" },
+      },
+    };
+    const receive: HistoryItem = {
+      position: 4,
+      step: {
+        id: "receipt",
+        previous_step_id: "worker-spawn",
+        workflow_id: "root",
+        operation: { kind: "agent.input" },
+        outcome: {
+          kind: "completed",
+          result: {
+            kind: "agent",
+            event: {
+              agent_id: "worker",
+              turn_id: "turn",
+              completion_step_id: "reply",
+            },
+          },
+        },
+        deferred_delivery: true,
+        deliveries: ["receipt"],
+      },
+    };
+    const send: HistoryItem = {
+      position: 5,
+      step: {
+        id: "send",
+        previous_step_id: "receipt",
+        workflow_id: "root",
+        operation: {
+          kind: "llm.tool",
+          input: {
+            call: {
+              name: "send_agent",
+              arguments: {
+                agent_id: "worker",
+                input: { task: "Check the next patch" },
+              },
+            },
+          },
+        },
+        outcome: { kind: "pending" },
+      },
+    };
+    const execution: Execution = {
+      id: props.selected,
+      root_workflow_id: "root",
+      status: "running",
+      checkpoint: { heads: { root: "send", worker: "worker-wait" } },
+    };
+    const session = {
+      execution_id: props.selected,
+      root_workflow_id: "root",
+      reference: "builtin:coordinator",
+      status: "running",
+      active: true,
+      pending_inputs: 0,
+    };
+    const workflowStates = {
+      worker: {
+        id: "worker",
+        definition_ref: "builtin:subagent",
+        name: "Review worker",
+      },
+    };
+    let resolveOlder: (value: {
+      items: HistoryItem[];
+      next_cursor: null;
+    }) => void = () => {};
+    const older = new Promise<{ items: HistoryItem[]; next_cursor: null }>(
+      (resolve) => {
+        resolveOlder = resolve;
+      },
+    );
+    const readSubagentHistory = vitest.vi.fn().mockReturnValueOnce(older);
+    const readHistoryReferences = vitest.vi.fn(
+      async (_executionId: string, head: string, ids: string[]) => ({
+        items: (head === "send"
+          ? [spawn, receive]
+          : head === "worker-wait"
+            ? [reply, waiting]
+            : []
+        ).filter((item) =>
+          ids.includes(String((item.step as { id: string }).id)),
+        ),
+        next_cursor: null,
+      }),
+    );
+    const readAgentActivity = vitest.vi
+      .fn()
+      .mockResolvedValue({ items: [reply, waiting], next_cursor: null });
+    const renderProps = {
+      ...props,
+      sessions: [session],
+      execution,
+      workflowStates,
+      hasOlder: true,
+      pending: [],
+      readSubagentHistory,
+      readHistoryReferences,
+      readAgentActivity,
+    };
+    const view = render(
+      <Workspace {...renderProps} history={[receive, send]} />,
+    );
+    const feed = within(
+      view.getByRole("region", { name: "Conversation history" }),
+    );
+    vitest
+      .expect(await feed.findByText("The changes pass review."))
+      .toBeTruthy();
+    vitest.expect(feed.getByText("Result from Review worker")).toBeTruthy();
+    vitest.expect(feed.getByText("Task for Review worker")).toBeTruthy();
+    vitest
+      .expect(readHistoryReferences)
+      .toHaveBeenCalledWith(
+        props.selected,
+        "worker-wait",
+        ["reply"],
+        undefined,
+      );
+    await act(async () =>
+      resolveOlder({ items: [spawn, reply, waiting], next_cursor: null }),
+    );
+    vitest
+      .expect(await feed.findByText("Result from Code reviewer"))
+      .toBeTruthy();
+    vitest.expect(feed.getByText("Task for Code reviewer")).toBeTruthy();
+    vitest.expect(feed.queryByText("Reply to parent")).toBeNull();
+    vitest.expect(feed.queryByText("Code reviewer")).toBeNull();
+
+    await userEvent
+      .setup()
+      .click(view.getByRole("button", { name: "Subagents" }));
+    const pane = within(view.getByLabelText("Work inspector"));
+    vitest.expect(pane.getByText("Code reviewer")).toBeTruthy();
+    vitest.expect(readSubagentHistory).toHaveBeenCalledTimes(1);
+    vitest.expect(readAgentActivity).not.toHaveBeenCalled();
+    view.rerender(<Workspace {...renderProps} history={[send]} />);
+    vitest.expect(pane.getByText("Code reviewer")).toBeTruthy();
+    vitest.expect(feed.getByText("Task for Code reviewer")).toBeTruthy();
+    vitest.expect(feed.queryByText("The changes pass review.")).toBeNull();
+    await userEvent
+      .setup()
+      .click(pane.getByRole("button", { name: /Code reviewer/ }));
+    vitest
+      .expect(await pane.findByText("The changes pass review."))
+      .toBeTruthy();
+    vitest
+      .expect(readAgentActivity)
+      .toHaveBeenCalledExactlyOnceWith(props.selected, "worker-wait");
+    vitest.expect(feed.queryByText("The changes pass review.")).toBeNull();
+    await userEvent
+      .setup()
+      .click(pane.getByRole("button", { name: "Back to Subagents" }));
+    const replacement: HistoryItem = {
+      position: 6,
+      step: {
+        id: "replacement",
+        workflow_id: "root",
+        operation: { kind: "echo" },
+        outcome: { kind: "completed", result: "Different branch" },
+      },
+    };
+    view.rerender(
+      <Workspace
+        {...renderProps}
+        history={[replacement]}
+        execution={{
+          ...execution,
+          checkpoint: { heads: { root: "replacement", worker: "worker-wait" } },
+        }}
+      />,
+    );
+    vitest.expect(pane.queryByText("Code reviewer")).toBeNull();
+  },
+);
+
 vitest.test.each([true, false])(
   "Subagents shows the selected paused workflow's tree (resident: %s)",
   async (active) => {
@@ -144,6 +361,37 @@ vitest.test.each([true, false])(
       .fn()
       .mockResolvedValueOnce({ items: early.slice(2), next_cursor: "older" })
       .mockResolvedValueOnce({ items: early.slice(0, 2), next_cursor: null });
+    const readHistoryReferences = vitest.vi.fn(
+      async (_executionId: string, head: string, ids: string[]) => {
+        const records =
+          head === "root-head"
+            ? [early[0], early[3]]
+            : head === "waiting"
+              ? [early[1], history[2]]
+              : head === "finished"
+                ? [history[0]]
+                : head === "helper-work"
+                  ? [history[1]]
+                  : [];
+        return {
+          items: records.filter((item) =>
+            ids.includes(String((item.step as { id: string }).id)),
+          ),
+          next_cursor: null,
+        };
+      },
+    );
+    const readAgentActivity = vitest.vi.fn(
+      async (_executionId: string, head: string) => ({
+        items:
+          head === "waiting"
+            ? [early[1], history[2]]
+            : head === "helper-work"
+              ? [history[1]]
+              : [],
+        next_cursor: null,
+      }),
+    );
     const props = {
       ...workspaceProps(),
       sessions: [session],
@@ -151,6 +399,8 @@ vitest.test.each([true, false])(
       history,
       hasOlder: true,
       readSubagentHistory,
+      readHistoryReferences,
+      readAgentActivity,
       workflowStates: {
         root: {
           id: "root",
@@ -216,7 +466,7 @@ vitest.test.each([true, false])(
     vitest
       .expect(panel.getByRole("heading", { name: "Agent activity" }))
       .toBeTruthy();
-    vitest.expect(panel.getByText("Checking evidence now")).toBeTruthy();
+    vitest.expect(await panel.findByText("Checking evidence now")).toBeTruthy();
     const back = panel.getByRole("button", { name: "Back to Subagents" });
     vitest.expect(back.textContent).toBe("");
     vitest.expect(back.querySelector("svg")).toBeTruthy();
@@ -235,7 +485,7 @@ vitest.test.each([true, false])(
         name: "View activity",
       }),
     );
-    vitest.expect(panel.getByText("Checking evidence now")).toBeTruthy();
+    vitest.expect(await panel.findByText("Checking evidence now")).toBeTruthy();
     await user.click(panel.getByRole("button", { name: "Back to Subagents" }));
     vitest.expect(readSubagentHistory.mock.calls).toEqual([
       [session.execution_id, "finished", undefined],

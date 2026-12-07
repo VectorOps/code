@@ -5,15 +5,30 @@ export function selectedHistory(
   history: HistoryItem[],
   execution: Execution,
 ): HistoryItem[] {
+  return selectedWorkflowPaths(history, execution).items;
+}
+
+export function selectedWorkflowPaths(
+  history: HistoryItem[],
+  execution: Execution,
+) {
   const byId = new Map(
     history.map((item) => [text(object(item.step).id), item]),
   );
   const selected = new Set<string>();
   const visited = new Set<string>();
+  const heads = new Map<string, string>();
+  const parents = new Map<string, string>();
 
-  function collect(workflow: string, head: string | undefined) {
+  function collect(
+    workflow: string,
+    head: string | undefined,
+    parent?: string,
+  ) {
     if (visited.has(workflow)) return;
     visited.add(workflow);
+    if (head) heads.set(workflow, head);
+    if (parent) parents.set(workflow, parent);
     const path: HistoryItem[] = [];
     while (head && !selected.has(head)) {
       const item = byId.get(head);
@@ -44,6 +59,7 @@ export function selectedHistory(
         collect(
           child,
           completions.get(text(step.id)) ?? execution.checkpoint.heads[child],
+          workflow,
         );
     }
   }
@@ -52,7 +68,11 @@ export function selectedHistory(
     execution.root_workflow_id,
     execution.checkpoint.heads[execution.root_workflow_id],
   );
-  return history.filter((item) => selected.has(text(object(item.step).id)));
+  return {
+    items: history.filter((item) => selected.has(text(object(item.step).id))),
+    heads,
+    parents,
+  };
 }
 
 export function branchSuccessors(

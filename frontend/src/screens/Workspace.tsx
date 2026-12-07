@@ -8,6 +8,12 @@ import {
 } from "../models/workflow-tree";
 import { branchSuccessors, selectedHistory } from "../models/selected-history";
 import {
+  useSubagentHistory,
+  type ReadAgentActivity,
+  type ReadHistoryReferences,
+  type ReadSubagentHistory,
+} from "../hooks/useSubagentHistory";
+import {
   defaultHistoryLimits,
   type HistoryLimits,
 } from "../models/history-limits";
@@ -22,10 +28,7 @@ import { Decision } from "../components/Decision";
 import { SessionSidebar } from "../components/SessionSidebar";
 import { Composer, type ComposerMode } from "../components/Composer";
 import { WorkflowStats } from "../components/WorkflowStats";
-import {
-  SubagentsPanel,
-  type ReadSubagentHistory,
-} from "../components/SubagentsPanel";
+import { SubagentsPanel } from "../components/SubagentsPanel";
 import { DeleteWorkflow } from "../components/DeleteWorkflow";
 import { WorktreeLabel } from "../components/Worktrees";
 import { useConversationScroll } from "../hooks/useConversationScroll";
@@ -75,13 +78,70 @@ function AgentActivity({
   actions,
   registry,
   active,
+  execution,
+  head,
+  read,
+  states,
+  context,
 }: {
   node: WorkflowNode;
   history: models.HistoryItem[];
   actions: StepActions;
   registry: StepRegistry;
   active: boolean;
+  execution?: models.Execution;
+  head?: string;
+  read?: ReadAgentActivity;
+  states?: Record<string, models.WorkflowState>;
+  context?: Parameters<typeof workflowProjection>[4];
 }) {
+  const [loaded, setLoaded] = React.useState<{
+    head: string;
+    items: models.HistoryItem[];
+  }>();
+  const executionId = execution?.id;
+  React.useEffect(() => {
+    if (!read || !executionId || !head) return;
+    let current = true;
+    void read(executionId, head).then(
+      (page) => {
+        if (current) setLoaded({ head, items: page.items });
+      },
+      () => {
+        if (current) setLoaded({ head, items: [] });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [read, executionId, head]);
+  const activityHistory = React.useMemo(() => {
+    if (!execution || !head || loaded?.head !== head || !loaded.items.length)
+      return history;
+    const items = [
+      ...new Map(
+        [...loaded.items, ...history].map((item) => [activity(item).id, item]),
+      ).values(),
+    ];
+    return selectedHistory(items, {
+      ...execution,
+      root_workflow_id: node.id,
+      checkpoint: { heads: { ...execution.checkpoint.heads, [node.id]: head } },
+    });
+  }, [execution, head, loaded, history, node.id]);
+  const activityNode = React.useMemo(
+    () =>
+      activityHistory === history
+        ? node
+        : (workflowProjection(
+            activityHistory,
+            actions.pending,
+            node.id,
+            states,
+            context,
+          ).roots[0] ?? node),
+    [activityHistory, history, node, actions.pending, states, context],
+  );
   const [stepId, setStepId] = React.useState<string>();
   const details = React.useRef<HTMLElement>(null);
   React.useLayoutEffect(() => {
@@ -97,7 +157,7 @@ function AgentActivity({
     }),
     [actions],
   );
-  const step = stepId ? projectedStep([node], stepId) : undefined;
+  const step = stepId ? projectedStep([activityNode], stepId) : undefined;
   return (
     <>
       {stepId && (
@@ -111,7 +171,7 @@ function AgentActivity({
           </button>
           <ActivityDetails
             item={step?.item}
-            history={history}
+            history={activityHistory}
             pending={actions.pending}
             tools={actions.tools}
             agentTarget={step?.agentTarget}
@@ -119,8 +179,8 @@ function AgentActivity({
         </section>
       )}
       <StepFeed
-        root={node}
-        history={history}
+        root={activityNode}
+        history={activityHistory}
         active={active}
         registry={registry}
         actions={agentActions}
@@ -170,6 +230,8 @@ function WorkspaceContent({
   onDelete,
   loadDiskUsage,
   readSubagentHistory,
+  readHistoryReferences,
+  readAgentActivity,
   onReply,
   onSteer,
   onRemoveSteering,
@@ -224,6 +286,8 @@ function WorkspaceContent({
   onDelete?: (executionId: string) => Promise<boolean>;
   loadDiskUsage?: (executionId: string) => Promise<models.WorkflowDiskUsage>;
   readSubagentHistory?: ReadSubagentHistory;
+  readHistoryReferences?: ReadHistoryReferences;
+  readAgentActivity?: ReadAgentActivity;
   onReply: (
     request: models.InputRequest,
     response: Json,
@@ -291,9 +355,24 @@ function WorkspaceContent({
   const edit = edits.filter((item) => item.scope === scope).at(-1);
   const draft = edit?.value ?? drafts[scope] ?? "";
   const { value: desktopSettings } = useDesktopSettings();
-  const conversationHistory = React.useMemo(
-    () => (execution ? selectedHistory(history, execution) : history),
-    [history, execution],
+  const agentHistory = useSubagentHistory({
+    scope,
+    history,
+    execution: execution?.id === selected ? execution : undefined,
+    hasOlder,
+    open: inspector?.kind === "subagents",
+    readHistory: readSubagentHistory,
+    readReferences: readHistoryReferences,
+  });
+  const {
+    selected: conversationHistory,
+    references,
+    agents,
+    agentStatuses,
+  } = agentHistory;
+  const agentContext = React.useMemo(
+    () => ({ references, subagents: agents, agentStatuses }),
+    [references, agents, agentStatuses],
   );
   const successors = React.useMemo(
     () => branchSuccessors(history, execution),
@@ -306,6 +385,7 @@ function WorkspaceContent({
         pending,
         execution?.root_workflow_id ?? current?.root_workflow_id ?? undefined,
         workflowStates,
+        agentContext,
       ),
     [
       conversationHistory,
@@ -313,6 +393,30 @@ function WorkspaceContent({
       execution?.root_workflow_id,
       current?.root_workflow_id,
       workflowStates,
+      agentContext,
+    ],
+  );
+  const activityRoot = React.useMemo(
+    () =>
+      inspector?.kind === "subagents"
+        ? workflowProjection(
+            conversationHistory,
+            pending,
+            execution?.root_workflow_id ??
+              current?.root_workflow_id ??
+              undefined,
+            workflowStates,
+            { ...agentContext, includeCachedChildren: true },
+          ).roots[0]
+        : undefined,
+    [
+      inspector?.kind,
+      conversationHistory,
+      pending,
+      execution?.root_workflow_id,
+      current?.root_workflow_id,
+      workflowStates,
+      agentContext,
     ],
   );
   const { chat: chatRequests, decisions } = projection;
@@ -1056,23 +1160,30 @@ function WorkspaceContent({
                 )}
                 root={
                   !execution || execution.id === selected
-                    ? projection.roots[0]
+                    ? activityRoot
                     : undefined
                 }
                 states={workflowStates}
-                history={history}
+                history={conversationHistory}
                 pending={pending}
-                hasOlder={hasOlder}
-                readHistory={readSubagentHistory}
+                loading={agentHistory.loading}
+                failed={agentHistory.failed}
                 workflowId={inspector.workflowId}
                 open={viewListedAgent}
-                renderActivity={(node, selected) => (
+                renderActivity={(node, selectedHistory) => (
                   <AgentActivity
                     key={node.id}
                     node={node}
-                    history={selected}
+                    history={selectedHistory}
                     active={Boolean(current?.active)}
                     registry={stepRegistry}
+                    execution={
+                      execution?.id === selected ? execution : undefined
+                    }
+                    head={execution?.checkpoint.heads[node.id]}
+                    read={readAgentActivity}
+                    states={workflowStates}
+                    context={agentContext}
                     actions={
                       inspector.fromTree
                         ? { ...actions, viewAgent: viewListedAgent }

@@ -3,6 +3,7 @@ import { messageText } from "./activity";
 import type { HistoryItem, InputRequest, WorkflowState } from "./runner";
 import { resolveDisplay } from "./workflow-display";
 import { isChatRequest } from "./runner";
+import type { Subagent } from "./subagents";
 import {
   agentTaskText,
   isAgentReceiver,
@@ -20,6 +21,7 @@ export type WorkflowNode = {
   workflow?: WorkflowState;
   parent?: WorkflowNode;
   spawn?: StepView;
+  subagent?: Subagent;
   launch?: StepView;
   agent?: { initialTask: string };
   entries: (StepView | WorkflowNode)[];
@@ -28,6 +30,12 @@ export type WorkflowNode = {
 };
 
 type WorkflowInputs = { chat: InputRequest[]; decisions: InputRequest[] };
+type WorkflowContext = {
+  references?: HistoryItem[];
+  subagents?: Record<string, Subagent>;
+  agentStatuses?: Record<string, string>;
+  includeCachedChildren?: boolean;
+};
 const inputViews = new WeakMap<InputRequest[], WorkflowInputs>();
 
 type Launch = {
@@ -82,10 +90,15 @@ export function workflowTree(
   history: HistoryItem[],
   pending: InputRequest[],
   states: Record<string, WorkflowState> = {},
+  context: WorkflowContext = {},
 ) {
   const nodes = new Map<string, WorkflowNode>();
   const calls = new Map<string, Launch[]>();
   const byId = new Map<string, StepView>();
+  for (const item of context.references ?? []) {
+    const step = stepView(item);
+    byId.set(step.id, step);
+  }
   const sentTasks = new Map<string, string>();
   const firstTasks = new Map<string, StepView>();
   const confirmedStarts = new Map<string, { step: StepView; turn: string }>();
@@ -97,10 +110,11 @@ export function workflowTree(
       value = {
         id,
         workflow: states[id],
+        subagent: context.subagents?.[id],
         label: "Workflow",
         entries: [],
         requests: [],
-        status: "Unfinished",
+        status: context.agentStatuses?.[id] ?? "Unfinished",
       };
       nodes.set(id, value);
     }
@@ -204,19 +218,36 @@ export function workflowTree(
             ? "Cancelled"
             : "Completed";
   }
+  if (context.includeCachedChildren) {
+    for (const agent of Object.values(context.subagents ?? {})) {
+      const child = node(agent.id);
+      if (child.parent) continue;
+      const parent = node(agent.parentId);
+      child.parent = parent;
+      parent.entries.push(child);
+    }
+  }
   for (const request of pending)
     node(request.workflow_id || "").requests.push(request);
   for (const value of nodes.values()) {
+    const description =
+      text(value.spawn?.operation.description).trim() ||
+      value.subagent?.description;
     const start = confirmedStarts.get(value.id);
     const launch =
       start?.step.workflow === value.parent?.id ? start?.step : undefined;
     if (
-      value.spawn &&
-      (value.spawn.operation.persistent_agent === true || launch)
+      value.spawn?.operation.persistent_agent === true ||
+      value.subagent?.persistent ||
+      (value.spawn && launch)
     ) {
       if (launch) value.launch = launch;
       const send =
-        launch && start ? byId.get(start.turn) : firstTasks.get(value.id);
+        launch && start
+          ? byId.get(start.turn)
+          : value.spawn
+            ? firstTasks.get(value.id)
+            : undefined;
       const task =
         send?.kind === "agent.send" &&
         send.state === "completed" &&
@@ -226,20 +257,22 @@ export function workflowTree(
           : launch && object(toolDescription(launch).arguments).input;
       value.agent = { initialTask: agentTaskText(task || undefined) };
       value.label =
-        text(value.spawn.operation.description).trim() ||
+        description ||
         value.workflow?.presentation?.short_name ||
         value.workflow?.name ||
         "Subagent";
-    } else if (value.workflow)
+    } else if (value.workflow || (!value.spawn && value.subagent))
       value.label = resolveDisplay(
         value.workflow,
         value.label,
         undefined,
-        text(value.spawn?.operation.description),
+        description,
       ).label;
   }
   const label = (id: string) =>
-    nodes.get(id)?.label ?? resolveDisplay(states[id], "Worker").label;
+    context.subagents?.[id]?.description ||
+    nodes.get(id)?.label ||
+    resolveDisplay(states[id], "Worker").label;
   for (const value of nodes.values()) {
     const head = value.entries.at(-1);
     const sent = sentTasks.get(value.id);
@@ -272,13 +305,18 @@ export function workflowTree(
               : text(object(tool.arguments).agent_id) || text(result.agent_id);
           const child = nodes.get(id);
           const selectedChild = child?.parent === value ? child : undefined;
+          const cachedChild = context.subagents?.[id];
           const workflow =
             selectedChild?.workflow ??
+            (child?.parent ? undefined : states[id]) ??
             (id && result.agent_id === id && acknowledged
               ? states[id]
               : undefined);
           const description =
             text(selectedChild?.spawn?.operation.description).trim() ||
+            (cachedChild?.parentId === value.id
+              ? cachedChild.description
+              : "") ||
             text(workflow?.description).trim();
           const name =
             workflow?.name ||
@@ -350,8 +388,9 @@ export function workflowProjection(
   pending: InputRequest[],
   rootWorkflowId?: string,
   states?: Record<string, WorkflowState>,
+  context?: WorkflowContext,
 ) {
-  const tree = workflowTree(history, pending, states);
+  const tree = workflowTree(history, pending, states, context);
   const roots = rootWorkflowId
     ? tree.filter((root) => root.id === rootWorkflowId)
     : tree;
@@ -470,6 +509,7 @@ export function workflowWorktree(
 ): string | undefined {
   return (
     text(node.spawn?.operation.worktree_id) ||
+    node.subagent?.worktreeId ||
     (node.parent
       ? workflowWorktree(node.parent, rootWorktreeId)
       : rootWorktreeId)
