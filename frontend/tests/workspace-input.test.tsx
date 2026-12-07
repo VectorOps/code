@@ -313,6 +313,7 @@ vitest.test(
     );
     const stop = view.getByRole("button", { name: "Stop workflow" });
     vitest.expect(stop.closest(".composer-area")).not.toBeNull();
+    vitest.expect(view.getByText("Running...")).toBeTruthy();
     vitest
       .expect(view.queryByRole("button", { name: "Send message" }))
       .toBeNull();
@@ -1353,7 +1354,7 @@ vitest.test(
 );
 
 vitest.test(
-  "running status hides for input requests or blocked session summaries and returns on resume",
+  "running status follows the execution lifecycle, not pending inputs",
   () => {
     const props = workspaceProps();
     const running = {
@@ -1380,14 +1381,28 @@ vitest.test(
       view.rerender(
         <Workspace {...props} sessions={[running]} pending={[pending]} />,
       );
-      vitest.expect(view.queryByText("Running...")).toBeNull();
+      vitest.expect(view.getByText("Running...")).toBeTruthy();
     }
+    view.rerender(
+      <Workspace
+        {...props}
+        sessions={[{ ...running, pending_inputs: 1 }]}
+        pending={[request]}
+      />,
+    );
+    vitest.expect(view.getByText("Running...")).toBeTruthy();
+    vitest
+      .expect(view.getByRole("button", { name: "Stop workflow" }))
+      .toBeTruthy();
     for (const session of [
-      { ...running, pending_inputs: 1 },
-      { ...running, status: "paused" },
+      { ...running, active: false },
+      { ...running, status: "paused", pending_inputs: 1 },
+      { ...running, status: "starting" },
       { ...running, status: "stopping" },
     ]) {
-      view.rerender(<Workspace {...props} sessions={[session]} pending={[]} />);
+      view.rerender(
+        <Workspace {...props} sessions={[session]} pending={[request]} />,
+      );
       vitest.expect(view.queryByText("Running...")).toBeNull();
     }
     view.rerender(<Workspace {...props} sessions={[running]} pending={[]} />);

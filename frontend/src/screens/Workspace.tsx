@@ -807,14 +807,11 @@ function WorkspaceContent({
                   Branch accepted. The workflow will continue automatically.
                 </p>
               )}
-              {current?.active &&
-                current.status === "running" &&
-                current.pending_inputs === 0 &&
-                pending.length === 0 && (
-                  <p className="running-indicator" role="status">
-                    Running...
-                  </p>
-                )}
+              {current?.active && current.status === "running" && (
+                <p className="running-indicator" role="status">
+                  Running...
+                </p>
+              )}
             </div>
           )}
         </div>
