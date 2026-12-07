@@ -376,6 +376,9 @@
   .inspector-heading {
     @apply shrink-0 border-b border-neutral-200 px-5 py-3;
   }
+  .inspector-title {
+    @apply flex min-w-0 items-center gap-2;
+  }
   .inspector-heading h2 {
     @apply text-base;
   }

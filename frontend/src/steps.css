@@ -17,7 +17,10 @@
     @apply mt-2 border-t border-neutral-200 pt-2;
   }
   .agent-message-heading {
-    @apply flex flex-wrap items-center gap-2;
+    @apply grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2;
+  }
+  .agent-heading-content {
+    @apply flex min-w-0 flex-wrap items-center gap-2;
     overflow-wrap: anywhere;
   }
   .agent-markdown {
@@ -26,9 +29,6 @@
   .agent-markdown[data-preview] {
     @apply overflow-hidden;
     max-block-size: 3rem;
-  }
-  .agent-markdown[data-preview="3"] {
-    max-block-size: 4.5rem;
   }
   .agent-text-toggle {
     @apply px-1.5 py-0.5 text-xs;

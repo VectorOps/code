@@ -208,26 +208,28 @@ function SubagentCard({
       data-history-position={node.spawn?.item.position}
       data-history-key={`workflow:${node.id}`}
     >
-      <div className="agent-message-heading">
-        <strong>{node.label}</strong>
-        {node.label !== name && <span>{name}</span>}
-        <StatusIcon {...status} label="Child workflow status" />
-        {actions.viewAgent && (
-          <button
-            type="button"
-            className="quiet-button agent-text-toggle"
-            onClick={() => actions.viewAgent?.(node.id)}
-          >
-            View activity
-          </button>
-        )}
-      </div>
       <MarkdownDisclosure
         message={
           node.agent?.initialTask ||
           "Initial task is not available in the loaded history."
         }
         label="task"
+        heading={
+          <>
+            <strong>{node.label}</strong>
+            {node.label !== name && <span>{name}</span>}
+            <StatusIcon {...status} label="Child workflow status" />
+            {actions.viewAgent && (
+              <button
+                type="button"
+                className="quiet-button agent-text-toggle"
+                onClick={() => actions.viewAgent?.(node.id)}
+              >
+                View activity
+              </button>
+            )}
+          </>
+        }
       >
         {debugSteps}
       </MarkdownDisclosure>

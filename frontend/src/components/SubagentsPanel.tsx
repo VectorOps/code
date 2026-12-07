@@ -93,7 +93,6 @@ export function SubagentsPanel({
   readHistory,
   workflowId,
   open,
-  back,
   renderActivity,
 }: {
   execution?: runner.Execution;
@@ -107,7 +106,6 @@ export function SubagentsPanel({
   readHistory?: ReadSubagentHistory;
   workflowId?: string;
   open?: (id: string) => void;
-  back?: () => void;
   renderActivity?: (
     node: tree.WorkflowNode,
     history: runner.HistoryItem[],
@@ -194,9 +192,6 @@ export function SubagentsPanel({
     <>
       {workflowId ? (
         <>
-          <button type="button" className="quiet-button" onClick={back}>
-            Back to Subagents
-          </button>
           {worker ? (
             <>
               <h3>{worker.label}</h3>

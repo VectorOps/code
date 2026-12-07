@@ -52,7 +52,7 @@ type Inspector =
   | { kind: "delete" }
   | { kind: "new" }
   | { kind: "settings" }
-  | { kind: "subagents"; workflowId?: string }
+  | { kind: "subagents"; workflowId?: string; fromTree?: true }
   | { kind: "workflow-permissions" }
   | { kind: "connection" };
 
@@ -404,6 +404,11 @@ function WorkspaceContent({
   );
   const viewAgent = React.useCallback(
     (workflowId: string) => open({ kind: "subagents", workflowId }),
+    [open],
+  );
+  const viewListedAgent = React.useCallback(
+    (workflowId: string) =>
+      open({ kind: "subagents", workflowId, fromTree: true }),
     [open],
   );
 
@@ -960,32 +965,72 @@ function WorkspaceContent({
           }}
         >
           <div className="inspector-heading">
-            <h2>
-              {
+            <div className="inspector-title">
+              {inspector.kind === "subagents" &&
+                inspector.workflowId &&
+                inspector.fromTree && (
+                  <button
+                    type="button"
+                    className="quiet-button icon-button"
+                    aria-label="Back to Subagents"
+                    title="Back to Subagents"
+                    onClick={() => open({ kind: "subagents" })}
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m12 5-7 7 7 7M5 12h14" />
+                    </svg>
+                  </button>
+                )}
+              <h2>
                 {
-                  activity: "Activity details",
-                  debug: "Debug steps",
-                  decisions: "Pending decisions",
-                  steering: "Queued steering messages",
-                  stats: "Workflow stats",
-                  delete: "Delete workflow",
-                  new: "Advanced new conversation",
-                  connection: "Connection settings",
-                  settings: "Settings",
-                  subagents:
-                    inspector.kind === "subagents" && inspector.workflowId
-                      ? "Agent activity"
-                      : "Subagents",
-                  "workflow-permissions": "Workflow permissions",
-                }[inspector.kind]
-              }
-            </h2>
+                  {
+                    activity: "Activity details",
+                    debug: "Debug steps",
+                    decisions: "Pending decisions",
+                    steering: "Queued steering messages",
+                    stats: "Workflow stats",
+                    delete: "Delete workflow",
+                    new: "Advanced new conversation",
+                    connection: "Connection settings",
+                    settings: "Settings",
+                    subagents:
+                      inspector.kind === "subagents" && inspector.workflowId
+                        ? "Agent activity"
+                        : "Subagents",
+                    "workflow-permissions": "Workflow permissions",
+                  }[inspector.kind]
+                }
+              </h2>
+            </div>
             <button
-              className="quiet-button"
+              type="button"
+              className="quiet-button icon-button"
               onClick={close}
               aria-label="Close inspector"
+              title="Close inspector"
             >
-              Close
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m6 6 12 12M6 18 18 6" />
+              </svg>
             </button>
           </div>
           <div className="inspector-content">
@@ -1020,8 +1065,7 @@ function WorkspaceContent({
                 hasOlder={hasOlder}
                 readHistory={readSubagentHistory}
                 workflowId={inspector.workflowId}
-                open={viewAgent}
-                back={() => open({ kind: "subagents" })}
+                open={viewListedAgent}
                 renderActivity={(node, selected) => (
                   <AgentActivity
                     key={node.id}
@@ -1029,7 +1073,11 @@ function WorkspaceContent({
                     history={selected}
                     active={Boolean(current?.active)}
                     registry={stepRegistry}
-                    actions={actions}
+                    actions={
+                      inspector.fromTree
+                        ? { ...actions, viewAgent: viewListedAgent }
+                        : actions
+                    }
                   />
                 )}
               />

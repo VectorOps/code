@@ -217,7 +217,10 @@ vitest.test.each([true, false])(
       .expect(panel.getByRole("heading", { name: "Agent activity" }))
       .toBeTruthy();
     vitest.expect(panel.getByText("Checking evidence now")).toBeTruthy();
-    await user.click(panel.getByRole("button", { name: "Back to Subagents" }));
+    const back = panel.getByRole("button", { name: "Back to Subagents" });
+    vitest.expect(back.textContent).toBe("");
+    vitest.expect(back.querySelector("svg")).toBeTruthy();
+    await user.click(back);
     vitest
       .expect(panel.getByRole("heading", { name: "Subagents" }))
       .toBeTruthy();
@@ -259,6 +262,40 @@ vitest.test.each([true, false])(
     await user.keyboard("{Escape}");
     vitest.expect(view.queryByLabelText("Work inspector")).toBeNull();
     vitest.expect(document.activeElement).toBe(opener);
+
+    view.rerender(
+      <Workspace
+        {...props}
+        history={[...early, ...history]}
+        hasOlder={false}
+      />,
+    );
+    const feed = within(
+      view.getByRole("region", { name: "Conversation history" }),
+    );
+    const workerCard = feed.getByText("Review the changes").closest("section")!;
+    await user.click(
+      within(workerCard).getByRole("button", { name: "View activity" }),
+    );
+    const directPanel = within(view.getByLabelText("Work inspector"));
+    vitest
+      .expect(directPanel.getByRole("heading", { name: "Agent activity" }))
+      .toBeTruthy();
+    vitest
+      .expect(directPanel.queryByRole("button", { name: "Back to Subagents" }))
+      .toBeNull();
+    await user.click(
+      directPanel.getByRole("button", { name: "View activity" }),
+    );
+    vitest.expect(directPanel.getByText("Checking evidence now")).toBeTruthy();
+    vitest
+      .expect(directPanel.queryByRole("button", { name: "Back to Subagents" }))
+      .toBeNull();
+    const close = directPanel.getByRole("button", { name: "Close inspector" });
+    vitest.expect(close.textContent).toBe("");
+    vitest.expect(close.querySelector("svg")).toBeTruthy();
+    await user.click(close);
+    vitest.expect(view.queryByLabelText("Work inspector")).toBeNull();
   },
 );
 

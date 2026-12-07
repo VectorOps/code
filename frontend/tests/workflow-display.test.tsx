@@ -369,7 +369,7 @@ test("Stop Agent shows the selected child's name and description rather than its
   expect(details.queryByText(/agent_id/)).toBeNull();
 });
 
-test("Send Agent shows the recipient and task without the internal identifiers", () => {
+test("Send Agent previews the Markdown task in the transcript and in details", () => {
   const send: HistoryItem = {
     position: 2,
     step: {
@@ -382,7 +382,9 @@ test("Send Agent shows the recipient and task without the internal identifiers",
             name: "send_agent",
             arguments: {
               agent_id: "child",
-              input: { task: "Check startup\nInclude test evidence" },
+              input: {
+                task: "**Check startup**\n\nInclude test evidence.\n\n### Additional notes",
+              },
             },
           },
         },
@@ -412,15 +414,28 @@ test("Send Agent shows the recipient and task without the internal identifiers",
   const row = view
     .getByText("Task for Review desktop")
     .closest(".agent-message")!;
+  const transcript = within(row as HTMLElement);
+  const expand = transcript.getByRole("button", { name: "Expand task" });
+  expect(transcript.getByText("Check startup").tagName).toBe("STRONG");
   expect(
-    within(row as HTMLElement).getByText("Check startup Include test evidence"),
-  ).toBeTruthy();
-  fireEvent.click(
-    within(row as HTMLElement).getByRole("button", { name: "Expand task" }),
+    row.querySelector(".agent-markdown")?.getAttribute("data-preview"),
+  ).toBe("2");
+  expect(row.querySelector(".agent-message-heading")?.lastElementChild).toBe(
+    expand,
   );
+  expect(expand.textContent).toBe("");
+  expect(expand.querySelector("svg")).toBeTruthy();
   expect(
-    row.querySelector(".agent-markdown")?.hasAttribute("data-preview"),
-  ).toBe(false);
+    transcript.queryByRole("heading", { name: "Additional notes" }),
+  ).toBeNull();
+  fireEvent.click(expand);
+  expect(
+    transcript.getByRole("heading", { name: "Additional notes" }),
+  ).toBeTruthy();
+  fireEvent.click(transcript.getByRole("button", { name: "Collapse task" }));
+  expect(
+    transcript.queryByRole("heading", { name: "Additional notes" }),
+  ).toBeNull();
   expect(view.queryByText(/agent_id|private-turn/)).toBeNull();
   view.unmount();
 
@@ -436,9 +451,19 @@ test("Send Agent shows the recipient and task without the internal identifiers",
       name: "Task for Coding worker · Review desktop",
     }),
   ).toBeTruthy();
+  expect(details.getByText("Check startup").tagName).toBe("STRONG");
   expect(
-    details.getByText("Check startup Include test evidence").textContent,
-  ).toBe("Check startup\nInclude test evidence");
+    details.container
+      .querySelector(".agent-markdown")
+      ?.getAttribute("data-preview"),
+  ).toBe("2");
+  expect(
+    details.queryByRole("heading", { name: "Additional notes" }),
+  ).toBeNull();
+  fireEvent.click(details.getByRole("button", { name: "Expand task" }));
+  expect(
+    details.getByRole("heading", { name: "Additional notes" }),
+  ).toBeTruthy();
   expect(details.getByText("Task sent.")).toBeTruthy();
   expect(details.queryByText(/agent_id|private-turn/)).toBeNull();
 });

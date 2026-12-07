@@ -14,10 +14,10 @@ Select **New conversation** to start the default workflow. Enter a task, then pr
 
 Tool requests that need permission appear in the conversation. Review the action and its scope before approving it. Manage permission rules in **Settings > Tool permissions**.
 
-Each persistent subagent has one card in the conversation with its name, status, and initial task. Select **Expand task** or **Expand result** to read the full message. Results appear where the parent received them.
+Each persistent subagent has one card in the conversation with its name, status, and initial task. Select the chevron on the right to expand or collapse a task or result. Results appear where the parent received them.
 Select **View activity** on a subagent card or result to inspect the worker's transcript. Pending approvals are still available through **Review**. With the Debug interface enabled, expanding the task also shows the worker's recorded steps.
 
-Select **Subagents** next to **Settings** to see the current workflow and its active subworkflows, including workers waiting for another task. Select a worker to open its activity, or **Back to Subagents** to return to the tree.
+Select **Subagents** next to **Settings** to see the current workflow and its active subworkflows, including workers waiting for another task. Select a worker to open its activity, or use the back arrow to return to the tree. When you open activity from the conversation, use the close icon to return to the conversation.
 
 In **Settings > Workflows > Coordinator delegation**, choose **One-shot workflows** for work the coordinator runs once and **Persistent subagents** for workers it can reuse across tasks. Enter a workflow reference to add a hidden workflow. Select **Apply** with an empty list to disable that mode, or **Reset** to restore the startup configuration. Changes apply to new coordinator runs. The built-in Subagent uses `medium` under **LLM profiles**.
 

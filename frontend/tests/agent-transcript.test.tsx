@@ -397,15 +397,19 @@ test("worker messages expand when visible, and hidden workers show only a header
   ).toBe("2");
   expect(
     result.querySelector(".agent-markdown")?.getAttribute("data-preview"),
-  ).toBe("3");
+  ).toBe("2");
+  const expandResult = within(result as HTMLElement).getByRole("button", {
+    name: "Expand result",
+  });
+  expect(expandResult.textContent).toBe("");
+  expect(expandResult.querySelector("svg")).toBeTruthy();
+  expect(result.querySelector(".agent-message-heading")?.lastElementChild).toBe(
+    expandResult,
+  );
   await user.click(
     within(task as HTMLElement).getByRole("button", { name: "Expand task" }),
   );
-  await user.click(
-    within(result as HTMLElement).getByRole("button", {
-      name: "Expand result",
-    }),
-  );
+  await user.click(expandResult);
   expect(await view.findByText(/Full task instructions/)).toBeTruthy();
   expect(
     await view.findByRole("heading", { name: "Full result details", level: 3 }),

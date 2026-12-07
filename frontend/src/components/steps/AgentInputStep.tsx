@@ -27,23 +27,24 @@ function AgentMessage({
 }) {
   return (
     <div className="agent-message">
-      <div className="agent-message-heading">
-        <strong>{label}</strong>
-        {status && <span className="agent-result-status">{status}</span>}
-        {viewActivity && (
-          <button
-            type="button"
-            className="quiet-button agent-text-toggle"
-            onClick={viewActivity}
-          >
-            View activity
-          </button>
-        )}
-      </div>
       <MarkdownDisclosure
         message={message}
         label={disclosure}
-        lines={disclosure === "result" ? 3 : 2}
+        heading={
+          <>
+            <strong>{label}</strong>
+            {status && <span className="agent-result-status">{status}</span>}
+            {viewActivity && (
+              <button
+                type="button"
+                className="quiet-button agent-text-toggle"
+                onClick={viewActivity}
+              >
+                View activity
+              </button>
+            )}
+          </>
+        }
       />
     </div>
   );
