@@ -134,6 +134,18 @@ vitest.test(
     });
     const workerProps = {
       ...props,
+      agentRoster: {
+        revision: 1,
+        agents: [
+          {
+            workflow_id: "worker",
+            parent_workflow_id: "root",
+            reference: "builtin:subagent",
+            description: "Reviewer",
+            status: "running" as const,
+          },
+        ],
+      },
       sessions: [
         {
           execution_id: props.selected,

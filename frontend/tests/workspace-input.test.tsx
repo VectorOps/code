@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import * as vitest from "vitest";
 import { Workspace } from "../src/screens/Workspace";
 import type {
+  AgentRoster,
   Execution,
   HistoryItem,
   InputRequest,
@@ -29,6 +30,20 @@ vitest.beforeEach(() => {
 });
 
 vitest.afterEach(() => vitest.vi.unstubAllGlobals());
+
+const reviewerRoster: AgentRoster = {
+  revision: 1,
+  agents: [
+    {
+      workflow_id: "worker",
+      parent_workflow_id: "root",
+      reference: "builtin:subagent",
+      name: "Review worker",
+      description: "Code reviewer",
+      status: "waiting",
+    },
+  ],
+};
 
 vitest.test(
   "trimmed launches and replies still resolve in the transcript and Subagents pane",
@@ -170,6 +185,7 @@ vitest.test(
       readSubagentHistory,
       readHistoryReferences,
       readAgentActivity,
+      agentRoster: reviewerRoster,
     };
     const view = render(
       <Workspace {...renderProps} history={[receive, send]} />,
@@ -240,6 +256,7 @@ vitest.test(
       <Workspace
         {...renderProps}
         history={[replacement]}
+        agentRoster={{ revision: 2, agents: [] }}
         execution={{
           ...execution,
           checkpoint: { heads: { root: "replacement", worker: "worker-wait" } },
@@ -279,6 +296,10 @@ vitest.test(
     const workerProps = {
       ...props,
       history: [spawn],
+      agentRoster: {
+        ...reviewerRoster,
+        agents: [{ ...reviewerRoster.agents[0], description: "Reviewer" }],
+      },
       execution: {
         id: props.selected,
         root_workflow_id: "root",
@@ -356,9 +377,9 @@ vitest.test(
   },
 );
 
-vitest.test.each([true, false])(
-  "Subagents shows the selected paused workflow's tree (resident: %s)",
-  async (active) => {
+vitest.test(
+  "Subagents shows the live tree immediately without scanning trimmed history",
+  async () => {
     function spawn(
       position: number,
       id: string,
@@ -449,7 +470,7 @@ vitest.test.each([true, false])(
       name: "Coordinator",
       description: "Coordinate code reviews",
       root_workflow_id: "root",
-      active,
+      active: true,
       status: "paused",
       pending_inputs: 1,
     };
@@ -510,6 +531,27 @@ vitest.test.each([true, false])(
       readSubagentHistory,
       readHistoryReferences,
       readAgentActivity,
+      agentRoster: {
+        revision: 1,
+        agents: [
+          {
+            workflow_id: "worker",
+            parent_workflow_id: "root",
+            reference: "builtin:coding_worker",
+            name: "Coding worker",
+            description: "Review the changes",
+            status: "waiting",
+          },
+          {
+            workflow_id: "helper",
+            parent_workflow_id: "worker",
+            reference: "builtin:helper",
+            name: "Helper",
+            description: "Check evidence",
+            status: "running",
+          },
+        ],
+      },
       workflowStates: {
         root: {
           id: "root",
@@ -542,12 +584,12 @@ vitest.test.each([true, false])(
       .toBeTruthy();
     vitest.expect(panel.getByText("Coordinator")).toBeTruthy();
     vitest.expect(panel.getByText("Coordinate code reviews")).toBeTruthy();
-    const worker = (await panel.findByText("Coding worker")).closest("li")!;
+    const worker = panel.getByText("Coding worker").closest("li")!;
     vitest.expect(within(worker).getByText("Review the changes")).toBeTruthy();
     vitest
       .expect(
         within(worker).getByRole("img", {
-          name: "Workflow status: Waiting for task",
+          name: "Workflow status: waiting for task",
         }),
       )
       .toBeTruthy();
@@ -556,9 +598,7 @@ vitest.test.each([true, false])(
     vitest
       .expect(
         within(helper).getByRole("img", {
-          name: active
-            ? "Workflow status: running"
-            : "Workflow status: No completion recorded",
+          name: "Workflow status: running",
         }),
       )
       .toBeTruthy();
@@ -596,10 +636,7 @@ vitest.test.each([true, false])(
     );
     vitest.expect(await panel.findByText("Checking evidence now")).toBeTruthy();
     await user.click(panel.getByRole("button", { name: "Back to Subagents" }));
-    vitest.expect(readSubagentHistory.mock.calls).toEqual([
-      [session.execution_id, "finished", undefined],
-      [session.execution_id, "finished", "older"],
-    ]);
+    vitest.expect(readSubagentHistory).not.toHaveBeenCalled();
     vitest
       .expect(
         within(
@@ -610,14 +647,12 @@ vitest.test.each([true, false])(
     view.rerender(
       <Workspace
         {...props}
-        sessions={[{ ...session, active: false, status: "cancelled" }]}
+        agentRoster={{ revision: 2, agents: [] }}
         pending={[]}
       />,
     );
     vitest.expect(panel.queryByText("Coding worker")).toBeNull();
-    vitest
-      .expect(panel.getByRole("img", { name: "Workflow status: cancelled" }))
-      .toBeTruthy();
+    vitest.expect(panel.getByText("No live subagents.")).toBeTruthy();
     await user.keyboard("{Escape}");
     vitest.expect(view.queryByLabelText("Work inspector")).toBeNull();
     vitest.expect(document.activeElement).toBe(opener);

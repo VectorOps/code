@@ -200,6 +200,7 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
         history={runner.history.items}
         execution={runner.execution}
         workflowStates={runner.workflowStates}
+        agentRoster={runner.agentRoster}
         branching={runner.branching?.execution_id === runner.selected}
         hasOlder={runner.history.hasOlder}
         historyLimits={historySettings.limits}

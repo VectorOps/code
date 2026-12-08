@@ -62,6 +62,7 @@ type Inspector =
   | {
       kind: "subagents";
       workflowId?: string;
+      entry?: models.LiveAgent;
       fromTree?: true;
       view?: AgentView;
     }
@@ -233,6 +234,7 @@ function WorkspaceContent({
   history,
   execution,
   workflowStates,
+  agentRoster,
   branching = false,
   pending,
   steering,
@@ -285,6 +287,7 @@ function WorkspaceContent({
   history: models.HistoryItem[];
   execution?: models.Execution;
   workflowStates?: Record<string, models.WorkflowState>;
+  agentRoster?: models.AgentRoster | null;
   branching?: boolean;
   pending: models.InputRequest[];
   steering?: {
@@ -351,6 +354,11 @@ function WorkspaceContent({
     if (requestedInspector && !inspector) setInspector(null);
   }, [requestedInspector, inspector]);
   const agent = inspector?.kind === "subagents" ? inspector : undefined;
+  const activityAgent =
+    agent?.entry ??
+    agentRoster?.agents.find(
+      (entry) => entry.workflow_id === agent?.workflowId,
+    );
   const agentView =
     debug || (agent?.view?.kind === "step" && !agent.view.debugOnly)
       ? agent?.view
@@ -386,19 +394,14 @@ function WorkspaceContent({
     history,
     execution: execution?.id === selected ? execution : undefined,
     hasOlder,
-    open: inspector?.kind === "subagents",
+    discoverActivity: Boolean(agent?.workflowId && !activityAgent),
     readHistory: readSubagentHistory,
     readReferences: readHistoryReferences,
   });
-  const {
-    selected: conversationHistory,
-    references,
-    agents,
-    agentStatuses,
-  } = agentHistory;
+  const { selected: conversationHistory, references, agents } = agentHistory;
   const agentContext = React.useMemo(
-    () => ({ references, subagents: agents, agentStatuses }),
-    [references, agents, agentStatuses],
+    () => ({ references, subagents: agents }),
+    [references, agents],
   );
   const successors = React.useMemo(
     () => branchSuccessors(history, execution),
@@ -424,7 +427,7 @@ function WorkspaceContent({
   );
   const activityRoot = React.useMemo(
     () =>
-      inspector?.kind === "subagents"
+      agent?.workflowId
         ? workflowProjection(
             conversationHistory,
             pending,
@@ -436,7 +439,7 @@ function WorkspaceContent({
           ).roots[0]
         : undefined,
     [
-      inspector?.kind,
+      agent?.workflowId,
       conversationHistory,
       pending,
       execution?.root_workflow_id,
@@ -553,8 +556,15 @@ function WorkspaceContent({
   );
   const viewListedAgent = React.useCallback(
     (workflowId: string) =>
-      open({ kind: "subagents", workflowId, fromTree: true }),
-    [open],
+      open({
+        kind: "subagents",
+        workflowId,
+        fromTree: true,
+        entry: agentRoster?.agents.find(
+          (entry) => entry.workflow_id === workflowId,
+        ),
+      }),
+    [agentRoster, open],
   );
 
   const pushEdit = React.useCallback(
@@ -1255,10 +1265,16 @@ function WorkspaceContent({
                   states={workflowStates}
                   history={conversationHistory}
                   pending={pending}
-                  loading={!agentView && agentHistory.loading}
-                  failed={!agentView && agentHistory.failed}
+                  loading={Boolean(
+                    inspector.workflowId && !agentView && agentHistory.loading,
+                  )}
+                  failed={Boolean(
+                    inspector.workflowId && !agentView && agentHistory.failed,
+                  )}
                   workflowId={inspector.workflowId}
-                  open={viewListedAgent}
+                  roster={agentRoster}
+                  activityAgent={activityAgent}
+                  open={(entry) => viewListedAgent(entry.workflow_id)}
                   renderActivity={(node, selectedHistory) => (
                     <AgentActivity
                       key={node.id}

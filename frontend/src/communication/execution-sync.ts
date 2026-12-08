@@ -9,6 +9,7 @@ import type * as models from "../models/runner";
 
 export type ExecutionView = {
   execution?: models.Execution;
+  agentRoster?: models.AgentRoster | null;
   workflowStates?: Record<string, models.WorkflowState>;
   history: HistoryWindow;
   pending: models.InputRequest[];
@@ -48,6 +49,8 @@ export class ExecutionSync {
     this.loading = true;
     this.buffered = [];
     this.history.invalidate();
+    this.state = { ...this.state, agentRoster: undefined };
+    this.emit();
   }
 
   configureHistory(limits: HistoryLimits) {
@@ -102,6 +105,17 @@ export class ExecutionSync {
     this.loading = true;
     const generation = ++this.generation;
     const current = () => active() && generation === this.generation;
+    const roster = this.api.agentRoster(this.executionId).then(
+      (snapshot) => {
+        if (current()) this.applyRoster(snapshot);
+      },
+      () => {
+        if (current() && this.state.agentRoster === undefined) {
+          this.state = { ...this.state, agentRoster: null };
+          this.emit();
+        }
+      },
+    );
     const execution = await this.api.execution(this.executionId);
     if (!current()) return;
     const [, pending, inboxes] = await Promise.all([
@@ -129,6 +143,7 @@ export class ExecutionSync {
       : [];
     if (!current()) return;
     this.state = {
+      ...this.state,
       execution,
       workflowStates,
       history: this.history.snapshot,
@@ -141,10 +156,20 @@ export class ExecutionSync {
     this.buffered = [];
     this.loading = false;
     this.emit();
+    await roster;
   }
 
   apply(event: Params) {
     if (event.execution_id !== this.executionId) return;
+    if (event.kind === "agents.updated") {
+      const snapshot = object(event.roster);
+      if (
+        typeof snapshot.revision === "number" &&
+        Array.isArray(snapshot.agents)
+      )
+        this.applyRoster(snapshot as models.AgentRoster);
+      return;
+    }
     const history = this.history.apply(event);
     if (history) {
       this.publishHistory(history);
@@ -152,6 +177,13 @@ export class ExecutionSync {
       if (this.loading) this.buffered.push(event);
       this.emit();
     }
+  }
+
+  private applyRoster(agentRoster: models.AgentRoster) {
+    if ((this.state.agentRoster?.revision ?? -1) >= agentRoster.revision)
+      return;
+    this.state = { ...this.state, agentRoster };
+    this.emit();
   }
 
   private async readWorkflowStates(

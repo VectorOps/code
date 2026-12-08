@@ -33,7 +33,6 @@ type WorkflowInputs = { chat: InputRequest[]; decisions: InputRequest[] };
 type WorkflowContext = {
   references?: HistoryItem[];
   subagents?: Record<string, Subagent>;
-  agentStatuses?: Record<string, string>;
   includeCachedChildren?: boolean;
 };
 const inputViews = new WeakMap<InputRequest[], WorkflowInputs>();
@@ -114,7 +113,7 @@ export function workflowTree(
         label: "Workflow",
         entries: [],
         requests: [],
-        status: context.agentStatuses?.[id] ?? "Unfinished",
+        status: "Unfinished",
       };
       nodes.set(id, value);
     }

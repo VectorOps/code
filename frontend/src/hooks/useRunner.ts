@@ -39,6 +39,10 @@ export function useRunner(
   );
   const [selected, setSelected] = React.useState("");
   const [execution, setExecution] = React.useState<models.Execution>();
+  const [roster, setRoster] = React.useState<{
+    executionId: string;
+    value: models.AgentRoster | null | undefined;
+  }>();
   const [workflowStates, setWorkflowStates] = React.useState<
     Record<string, models.WorkflowState>
   >({});
@@ -153,7 +157,10 @@ export function useRunner(
           sessionSync.visibility(snapshot as models.SessionVisibility);
         return;
       }
-      if (event.kind === "workflow.updated") {
+      if (
+        event.kind === "workflow.updated" ||
+        event.kind === "agents.updated"
+      ) {
         executionSync.current?.apply(event);
         return;
       }
@@ -221,6 +228,7 @@ export function useRunner(
     setPending([]);
     setSteering(undefined);
     setExecution(undefined);
+    setRoster(undefined);
     setWorkflowStates({});
     if (!api || !sessionSync || !selected) return;
     const sync = new ExecutionSync(
@@ -229,6 +237,12 @@ export function useRunner(
       (view) => {
         if (!active()) return;
         setExecution(view.execution);
+        setRoster((previous) =>
+          previous?.executionId === selected &&
+          previous.value === view.agentRoster
+            ? previous
+            : { executionId: selected, value: view.agentRoster },
+        );
         setWorkflowStates(view.workflowStates ?? {});
         setHistory(view.history);
         setPending(view.pending);
@@ -444,6 +458,7 @@ export function useRunner(
     trimHistory,
     loadOlderHistory,
     execution,
+    agentRoster: roster?.executionId === selected ? roster.value : undefined,
     workflowStates,
     branching,
     pending,

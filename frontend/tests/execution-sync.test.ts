@@ -38,6 +38,9 @@ const message: models.InboxMessage = {
 function setup() {
   const api = new RunnerApi(new RunnerConnection("ws://localhost", "test"));
   const reads = {
+    roster: vi
+      .spyOn(api, "agentRoster")
+      .mockResolvedValue({ revision: 0, agents: [] }),
     execution: vi.spyOn(api, "execution").mockResolvedValue(execution),
     workflow: vi
       .spyOn(api, "workflowState")
@@ -62,6 +65,40 @@ function setup() {
     sync.apply({ execution_id: "execution", ...event });
   return { sync, reads, apply, view: () => view };
 }
+
+test("live roster is independent of history and ignores an older opening snapshot", async () => {
+  const { sync, reads, apply, view } = setup();
+  let resolveRoster!: (roster: models.AgentRoster) => void;
+  reads.roster.mockReturnValueOnce(
+    new Promise((resolve) => (resolveRoster = resolve)),
+  );
+  const initial = sync.synchronize(() => true);
+  const agent = {
+    workflow_id: "worker",
+    parent_workflow_id: "root",
+    reference: "builtin:subagent",
+    status: "waiting" as const,
+  };
+  apply({ kind: "agents.updated", roster: { revision: 2, agents: [agent] } });
+  expect(view().agentRoster?.agents).toEqual([agent]);
+  resolveRoster({ revision: 1, agents: [] });
+  await initial;
+  expect(view().agentRoster?.agents).toEqual([agent]);
+  apply({
+    kind: "agents.updated",
+    execution_id: "other",
+    roster: { revision: 3, agents: [] },
+  });
+  expect(view().agentRoster?.agents).toEqual([agent]);
+  apply({ kind: "agents.updated", roster: { revision: 3, agents: [] } });
+  expect(view().agentRoster?.agents).toEqual([]);
+
+  sync.invalidate();
+  expect(view().agentRoster).toBeUndefined();
+  reads.roster.mockResolvedValueOnce({ revision: 1, agents: [agent] });
+  await sync.synchronize(() => true);
+  expect(view().agentRoster?.agents).toEqual([agent]);
+});
 
 test("live tool, checkpoint, approval and steering pushes update the view without reads", async () => {
   const { sync, reads, apply, view } = setup();

@@ -9,11 +9,7 @@ import {
   toolDescription,
   toolPayload,
 } from "../models/steps";
-import {
-  subagentSpawn,
-  subagentStatus,
-  type Subagent,
-} from "../models/subagents";
+import { subagentSpawn, type Subagent } from "../models/subagents";
 
 export type ReadSubagentHistory = (
   executionId: string,
@@ -123,7 +119,7 @@ export function useSubagentHistory({
   history,
   execution,
   hasOlder,
-  open,
+  discoverActivity,
   readHistory,
   readReferences,
 }: {
@@ -131,7 +127,7 @@ export function useSubagentHistory({
   history: HistoryItem[];
   execution?: Execution;
   hasOlder: boolean;
-  open: boolean;
+  discoverActivity: boolean;
   readHistory?: ReadSubagentHistory;
   readReferences?: ReadHistoryReferences;
 }) {
@@ -181,7 +177,7 @@ export function useSubagentHistory({
   );
   const needsDiscovery = useMemo(
     () =>
-      open ||
+      discoverActivity ||
       selected.some((item) => {
         const step = stepView(item, selected);
         if (
@@ -198,7 +194,7 @@ export function useSubagentHistory({
           text(object(toolPayload(tool.output)).agent_id);
         return Boolean(id && !candidates[id]);
       }),
-    [open, selected, candidates],
+    [discoverActivity, selected, candidates],
   );
   const executionId = execution?.id;
   const before = hasOlder && history[0] ? stepId(history[0]) : "";
@@ -397,65 +393,10 @@ export function useSubagentHistory({
     [receivers, replies],
   );
 
-  const headRequests = useMemo(
-    () =>
-      open
-        ? Object.keys(agents).flatMap((id) => {
-            const head =
-              paths?.heads.get(id) ?? execution?.checkpoint.heads[id];
-            return head && !visibleIds.has(head) ? [{ id: head, head }] : [];
-          })
-        : [],
-    [open, agents, paths, execution, visibleIds],
-  );
-  const [statuses, setStatuses] = useState<{
-    scope: string;
-    byHead: Record<string, string>;
-  }>();
-  const heads = JSON.stringify(headRequests);
-  useEffect(() => {
-    if (!readReferences || !executionId || heads === "[]") return;
-    let current = true;
-    const byHead: Record<string, string> = {};
-    void readOnPaths(
-      readReferences,
-      executionId,
-      JSON.parse(heads) as Reference[],
-      () => current,
-      (_, item) => {
-        byHead[stepId(item)] = subagentStatus(item) ?? "Unfinished";
-      },
-    )
-      .then(() => {
-        if (current) setStatuses({ scope, byHead });
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [scope, executionId, readReferences, heads]);
-  const agentStatuses = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.keys(agents).flatMap((id) => {
-          const head = paths?.heads.get(id) ?? execution?.checkpoint.heads[id];
-          const item = history.find((item) => stepId(item) === head);
-          const status = item
-            ? subagentStatus(item)
-            : head && statuses?.scope === scope
-              ? statuses.byHead[head]
-              : undefined;
-          return status ? [[id, status]] : [];
-        }),
-      ),
-    [agents, paths, execution, history, statuses, scope],
-  );
-
   return {
     selected,
     references,
     agents,
-    agentStatuses,
     loading,
     failed: prior?.failed === true,
   };

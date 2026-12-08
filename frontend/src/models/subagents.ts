@@ -27,21 +27,3 @@ export function subagentSpawn(item: HistoryItem): Subagent | undefined {
     persistent: operation.persistent_agent === true,
   };
 }
-
-export function subagentStatus(item: HistoryItem): string | undefined {
-  const step = object(item.step);
-  const operation = object(step.operation);
-  const outcome = object(step.outcome).kind;
-  if (operation.kind === "workflow.complete")
-    return outcome === "failed"
-      ? "Failed"
-      : outcome === "cancelled"
-        ? "Cancelled"
-        : "Completed";
-  if (
-    operation.kind === "agent.receive" &&
-    object(operation.input).slot === "tasks" &&
-    outcome === "pending"
-  )
-    return "Waiting for task";
-}

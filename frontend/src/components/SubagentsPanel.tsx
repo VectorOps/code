@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { text } from "../models/json";
 import type * as runner from "../models/runner";
 import * as tree from "../models/workflow-tree";
 import { StatusIcon } from "./StatusIcon";
@@ -34,41 +33,44 @@ function AgentRow({
 }
 
 function ActiveChildren({
-  node,
-  active,
+  parent,
+  agents,
+  pending,
   open,
 }: {
-  node: tree.WorkflowNode;
-  active: boolean;
-  open?: (id: string) => void;
+  parent: string;
+  agents: runner.LiveAgent[];
+  pending: runner.InputRequest[];
+  open: (agent: runner.LiveAgent) => void;
 }) {
-  const children = node.entries.filter(
-    (entry): entry is tree.WorkflowNode =>
-      "entries" in entry &&
-      entry.status !== "Completed" &&
-      entry.status !== "Failed" &&
-      entry.status !== "Cancelled",
+  const children = agents.filter(
+    (entry) => entry.parent_workflow_id === parent,
   );
   if (!children.length) return null;
   return (
     <ul>
       {children.map((child) => (
-        <li key={child.id}>
+        <li key={child.workflow_id}>
           <AgentRow
-            name={
-              child.workflow?.name ||
-              child.workflow?.definition_ref ||
-              child.label
-            }
-            description={
-              text(child.spawn?.operation.description).trim() ||
-              child.subagent?.description ||
-              child.workflow?.description
-            }
-            status={tree.workflowStatus(child, active, child.requests.length)}
-            open={open ? () => open(child.id) : undefined}
+            name={child.name || child.reference}
+            description={child.description}
+            status={{
+              status: pending.some(
+                (request) => request.workflow_id === child.workflow_id,
+              )
+                ? "needs input"
+                : child.status === "waiting"
+                  ? "waiting for task"
+                  : child.status,
+            }}
+            open={() => open(child)}
           />
-          <ActiveChildren node={child} active={active} open={open} />
+          <ActiveChildren
+            parent={child.workflow_id}
+            agents={agents}
+            pending={pending}
+            open={open}
+          />
         </li>
       ))}
     </ul>
@@ -86,6 +88,8 @@ export function SubagentsPanel({
   loading,
   failed,
   workflowId,
+  activityAgent,
+  roster,
   open,
   renderActivity,
 }: {
@@ -99,23 +103,34 @@ export function SubagentsPanel({
   loading: boolean;
   failed: boolean;
   workflowId?: string;
-  open?: (id: string) => void;
+  activityAgent?: runner.LiveAgent;
+  roster?: runner.AgentRoster | null;
+  open: (agent: runner.LiveAgent) => void;
   renderActivity?: (
     node: tree.WorkflowNode,
     history: runner.HistoryItem[],
   ) => ReactNode;
 }) {
-  const active = session?.active === true;
   const status = session?.status ?? execution?.status ?? "unknown";
-  const showChildren =
-    status === "paused" ||
-    (active && !["completed", "failed", "cancelled"].includes(status));
   const rootId = execution?.root_workflow_id ?? session?.root_workflow_id;
   const workflow = root?.workflow ?? (rootId ? states?.[rootId] : undefined);
   const requestCount = pending.filter(
     (request) => request.workflow_id === rootId,
   ).length;
-  const worker = workflowId ? tree.workflowNode(root, workflowId) : undefined;
+  const worker = workflowId
+    ? (tree.workflowNode(root, workflowId) ??
+      (activityAgent && {
+        id: workflowId,
+        label:
+          activityAgent.description ||
+          activityAgent.name ||
+          activityAgent.reference,
+        workflow: states?.[workflowId],
+        entries: [],
+        requests: [],
+        status: "Unfinished",
+      }))
+    : undefined;
 
   return (
     <>
@@ -147,9 +162,23 @@ export function SubagentsPanel({
                   : { status }
               }
             />
-            {showChildren && root && (
-              <ActiveChildren node={root} active={active} open={open} />
+            {rootId && roster && (
+              <ActiveChildren
+                parent={rootId}
+                agents={roster.agents}
+                pending={pending}
+                open={open}
+              />
             )}
+            {rootId && roster === undefined && (
+              <p role="status">Loading live subagents…</p>
+            )}
+            {rootId && roster === null && (
+              <p role="status">
+                Live subagents are unavailable from this Runner.
+              </p>
+            )}
+            {rootId && roster?.agents.length === 0 && <p>No live subagents.</p>}
           </li>
         </ul>
       )}

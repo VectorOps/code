@@ -68,6 +68,15 @@ export type WorkflowState = {
   description?: string | null;
   presentation?: WorkflowPresentation;
 };
+export type LiveAgent = {
+  workflow_id: string;
+  parent_workflow_id: string;
+  reference: string;
+  name?: string | null;
+  description?: string | null;
+  status: "waiting" | "queued" | "running";
+};
+export type AgentRoster = { revision: number; agents: LiveAgent[] };
 
 export function workflowDisplayName(
   reference: string | null,
