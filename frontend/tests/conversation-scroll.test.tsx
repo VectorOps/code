@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, within } from "@testing-library/react";
 import * as vitest from "vitest";
 import { Workspace } from "../src/screens/Workspace";
 import { defaultHistoryLimits } from "../src/models/history-limits";
@@ -105,6 +105,80 @@ function workspaceProps(): ComponentProps<typeof Workspace> {
     hasOlder: false,
   };
 }
+
+vitest.test(
+  "agent activity opens at the bottom and follows a growing streamed step",
+  () => {
+    const props = workspaceProps();
+    const spawn: HistoryItem = {
+      position: 1,
+      step: {
+        id: "spawn",
+        workflow_id: "root",
+        operation: {
+          kind: "workflow.spawn",
+          child_workflow_id: "worker",
+          description: "Reviewer",
+        },
+        outcome: { kind: "completed" },
+      },
+    };
+    const workerMessage = (state: string): HistoryItem => ({
+      position: 2,
+      step: {
+        id: "worker-message",
+        workflow_id: "worker",
+        operation: { kind: "llm.generate" },
+        outcome: { kind: "streaming", state },
+      },
+    });
+    const workerProps = {
+      ...props,
+      sessions: [
+        {
+          execution_id: props.selected,
+          root_workflow_id: "root",
+          reference: "builtin:coordinator",
+          status: "running",
+          active: true,
+          pending_inputs: 0,
+        },
+      ],
+    };
+    const view = render(
+      <Workspace
+        {...workerProps}
+        history={[spawn, workerMessage("Reviewing")]}
+      />,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Subagents" }));
+    const pane = view.getByLabelText("Work inspector");
+    fireEvent.click(within(pane).getByRole("button", { name: /Reviewer/ }));
+    const area = pane.querySelector<HTMLElement>(".inspector-content")!;
+    const content = pane.querySelector(".agent-history-content")!;
+    vitest.expect(area.scrollTop).toBe(600);
+
+    const observer = ObservedResize.instances.find(({ targets }) =>
+      targets.has(content),
+    )!;
+    height = 1400;
+    view.rerender(
+      <Workspace
+        {...workerProps}
+        history={[spawn, workerMessage("Reviewing more files")]}
+      />,
+    );
+    vitest.expect(within(pane).getByText("Reviewing more files")).toBeTruthy();
+    act(() => observer.notify());
+    vitest.expect(area.scrollTop).toBe(1000);
+
+    fireEvent.click(
+      within(pane).getByRole("button", { name: "Back to Subagents" }),
+    );
+    vitest.expect(observer.targets.size).toBe(0);
+    vitest.expect(area.scrollTop).toBe(0);
+  },
+);
 
 vitest.test(
   "older loading pauses trimming and preserves a visible entry when prepending",

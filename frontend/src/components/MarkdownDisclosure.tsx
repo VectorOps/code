@@ -5,12 +5,10 @@ export function MarkdownDisclosure({
   message,
   label,
   heading,
-  children,
 }: {
   message: string;
   label: string;
   heading: ReactNode;
-  children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -52,7 +50,6 @@ export function MarkdownDisclosure({
       >
         <MarkdownBody message={message} />
       </div>
-      {open && children}
     </>
   );
 }

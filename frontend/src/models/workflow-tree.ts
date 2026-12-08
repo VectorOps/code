@@ -443,17 +443,6 @@ export function workflowNode(
   }
 }
 
-export function workflowRecords(node: WorkflowNode): HistoryItem[] {
-  return [
-    ...new Set([
-      ...[node.spawn, node.launch].flatMap((step) => (step ? [step.item] : [])),
-      ...node.entries.flatMap((entry) =>
-        "entries" in entry ? [] : [entry.item],
-      ),
-    ]),
-  ];
-}
-
 export function projectedStep(
   nodes: WorkflowNode[],
   id: string,

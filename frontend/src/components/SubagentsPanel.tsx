@@ -153,8 +153,12 @@ export function SubagentsPanel({
           </li>
         </ul>
       )}
-      {loading && <p role="status">Loading earlier subagents…</p>}
-      {failed && <p role="status">Earlier subagents could not be loaded.</p>}
+      {loading && (
+        <p role="status">Finding subagents in saved workflow history…</p>
+      )}
+      {failed && (
+        <p role="status">Could not find subagents in saved workflow history.</p>
+      )}
     </>
   );
 }

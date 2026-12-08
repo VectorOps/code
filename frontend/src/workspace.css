@@ -379,11 +379,23 @@
   .inspector-title {
     @apply flex min-w-0 items-center gap-2;
   }
+  .inspector-actions {
+    @apply flex shrink-0 items-center gap-2;
+  }
   .inspector-heading h2 {
     @apply text-base;
   }
   .inspector-content {
     @apply min-h-0 flex-1 overflow-y-auto p-5;
+  }
+  .agent-history-scroll {
+    overflow-anchor: none;
+  }
+  .agent-history-content {
+    @apply flow-root;
+  }
+  .debug-step-link {
+    @apply block w-full text-left;
   }
   .inspector-content dl {
     @apply space-y-2 text-xs;

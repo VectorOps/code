@@ -46,6 +46,10 @@ import {
   useFocusBlocker,
   useFocusRegion,
 } from "../focus/FocusProvider";
+type AgentView =
+  | { kind: "debug" }
+  | { kind: "step"; id: string; debugOnly: boolean; fromDebug: boolean };
+
 type Inspector =
   | { kind: "debug" }
   | { kind: "activity"; id: string }
@@ -55,7 +59,12 @@ type Inspector =
   | { kind: "delete" }
   | { kind: "new" }
   | { kind: "settings" }
-  | { kind: "subagents"; workflowId?: string; fromTree?: true }
+  | {
+      kind: "subagents";
+      workflowId?: string;
+      fromTree?: true;
+      view?: AgentView;
+    }
   | { kind: "workflow-permissions" }
   | { kind: "connection" };
 
@@ -83,6 +92,8 @@ function AgentActivity({
   read,
   states,
   context,
+  view,
+  onInspect,
 }: {
   node: WorkflowNode;
   history: models.HistoryItem[];
@@ -94,6 +105,8 @@ function AgentActivity({
   read?: ReadAgentActivity;
   states?: Record<string, models.WorkflowState>;
   context?: Parameters<typeof workflowProjection>[4];
+  view?: AgentView;
+  onInspect: (id: string, debugOnly: boolean) => void;
 }) {
   const [loaded, setLoaded] = React.useState<{
     head: string;
@@ -142,50 +155,53 @@ function AgentActivity({
           ).roots[0] ?? node),
     [activityHistory, history, node, actions.pending, states, context],
   );
-  const [stepId, setStepId] = React.useState<string>();
-  const details = React.useRef<HTMLElement>(null);
-  React.useLayoutEffect(() => {
-    if (stepId) details.current?.focus();
-  }, [stepId]);
+  const inspect = React.useCallback(
+    (id: string) => {
+      const item = activityHistory.find((item) => activity(item).id === id);
+      if (item) onInspect(id, activity(item).kind !== "llm.tool");
+    },
+    [activityHistory, onInspect],
+  );
   const agentActions = React.useMemo(
     () => ({
       ...actions,
-      inspect: setStepId,
+      inspect,
       branch: undefined,
       editInput: undefined,
       requestScope: "agent-",
     }),
-    [actions],
+    [actions, inspect],
   );
-  const step = stepId ? projectedStep([activityNode], stepId) : undefined;
-  return (
-    <>
-      {stepId && (
-        <section ref={details} tabIndex={-1} aria-label="Agent step details">
-          <button
-            type="button"
-            className="quiet-button"
-            onClick={() => setStepId(undefined)}
-          >
-            Close step details
-          </button>
-          <ActivityDetails
-            item={step?.item}
-            history={activityHistory}
-            pending={actions.pending}
-            tools={actions.tools}
-            agentTarget={step?.agentTarget}
-          />
-        </section>
-      )}
-      <StepFeed
-        root={activityNode}
+  if (view?.kind === "step") {
+    const item = activityHistory.find((item) => activity(item).id === view.id);
+    return (
+      <ActivityDetails
+        item={item}
         history={activityHistory}
-        active={active}
-        registry={registry}
-        actions={agentActions}
+        pending={actions.pending}
+        tools={actions.tools}
+        agentTarget={projectedStep([activityNode], view.id)?.agentTarget}
       />
-    </>
+    );
+  }
+  if (view?.kind === "debug") {
+    return (
+      <DebugSteps
+        history={activityHistory.filter(
+          (item) => activity(item).workflow === node.id,
+        )}
+        inspect={inspect}
+      />
+    );
+  }
+  return (
+    <StepFeed
+      root={activityNode}
+      history={activityHistory}
+      active={active}
+      registry={registry}
+      actions={agentActions}
+    />
   );
 }
 
@@ -334,10 +350,20 @@ function WorkspaceContent({
   React.useEffect(() => {
     if (requestedInspector && !inspector) setInspector(null);
   }, [requestedInspector, inspector]);
+  const agent = inspector?.kind === "subagents" ? inspector : undefined;
+  const agentView =
+    debug || (agent?.view?.kind === "step" && !agent.view.debugOnly)
+      ? agent?.view
+      : undefined;
+  React.useEffect(() => {
+    if (agent?.view && !agentView) setInspector({ ...agent, view: undefined });
+  }, [agent, agentView]);
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
   const [edits, setEdits] = React.useState<StackedEdit[]>([]);
   const [historyError, setHistoryError] = React.useState("");
   const inspectorRef = React.useRef<HTMLElement>(null);
+  const inspectorContent = React.useRef<HTMLDivElement>(null);
+  const agentContent = React.useRef<HTMLDivElement>(null);
   const workspaceRef = useFocusRegion<HTMLElement>("workspace");
   useFocusBlocker(inspector !== null, true);
   const retry = React.useRef({ signature: "", key: "" });
@@ -493,6 +519,21 @@ function WorkspaceContent({
   const open = React.useCallback((next: Inspector) => {
     setInspector(next);
   }, []);
+  const inspectAgentStep = React.useCallback(
+    (id: string, debugOnly: boolean) => {
+      if (!agent) return;
+      open({
+        ...agent,
+        view: {
+          kind: "step",
+          id,
+          debugOnly,
+          fromDebug: agentView?.kind === "debug",
+        },
+      });
+    },
+    [agent, agentView?.kind, open],
+  );
   const collapseSidebar = React.useCallback(
     () => setLeftOpen((value) => !value),
     [],
@@ -618,12 +659,43 @@ function WorkspaceContent({
   function close() {
     setInspector(null);
   }
+  const agentStepId = agentView?.kind === "step" ? agentView.id : undefined;
+  const returnsToDebug =
+    agentView?.kind === "step" && agentView.fromDebug && debug;
+  const agentBackLabel = agentView
+    ? returnsToDebug
+      ? "Back to Debug steps"
+      : "Back to Agent activity"
+    : agent?.workflowId && agent.fromTree
+      ? "Back to Subagents"
+      : undefined;
+  function backFromAgentView() {
+    open(
+      agent && agentView
+        ? { ...agent, view: returnsToDebug ? { kind: "debug" } : undefined }
+        : { kind: "subagents" },
+    );
+  }
+  React.useLayoutEffect(() => {
+    const scroller = inspectorContent.current;
+    if (!scroller) return;
+    if (!agent?.workflowId || agentView) {
+      scroller.scrollTop = 0;
+      return;
+    }
+    const follow = () => {
+      scroller.scrollTop = scroller.scrollHeight;
+    };
+    follow();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(follow);
+    observer.observe(scroller);
+    if (agentContent.current) observer.observe(agentContent.current);
+    return () => observer.disconnect();
+  }, [inspector?.kind, agent?.workflowId, agentView]);
   React.useEffect(() => {
-    if (inspector) inspectorRef.current?.focus();
-  }, [
-    inspector?.kind,
-    inspector?.kind === "subagents" ? inspector.workflowId : undefined,
-  ]);
+    if (inspector) inspectorRef.current?.focus({ preventScroll: true });
+  }, [inspector?.kind, agent?.workflowId, agentView?.kind, agentStepId]);
   React.useEffect(() => {
     setInspector(null);
   }, [scope]);
@@ -1070,31 +1142,29 @@ function WorkspaceContent({
         >
           <div className="inspector-heading">
             <div className="inspector-title">
-              {inspector.kind === "subagents" &&
-                inspector.workflowId &&
-                inspector.fromTree && (
-                  <button
-                    type="button"
-                    className="quiet-button icon-button"
-                    aria-label="Back to Subagents"
-                    title="Back to Subagents"
-                    onClick={() => open({ kind: "subagents" })}
+              {agent && agentBackLabel && (
+                <button
+                  type="button"
+                  className="quiet-button icon-button"
+                  aria-label={agentBackLabel}
+                  title={agentBackLabel}
+                  onClick={backFromAgentView}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
                   >
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="m12 5-7 7 7 7M5 12h14" />
-                    </svg>
-                  </button>
-                )}
+                    <path d="m12 5-7 7 7 7M5 12h14" />
+                  </svg>
+                </button>
+              )}
               <h2>
                 {
                   {
@@ -1108,36 +1178,54 @@ function WorkspaceContent({
                     connection: "Connection settings",
                     settings: "Settings",
                     subagents:
-                      inspector.kind === "subagents" && inspector.workflowId
-                        ? "Agent activity"
-                        : "Subagents",
+                      agentView?.kind === "step"
+                        ? "Activity details"
+                        : agentView?.kind === "debug"
+                          ? "Debug steps"
+                          : agent?.workflowId
+                            ? "Agent activity"
+                            : "Subagents",
                     "workflow-permissions": "Workflow permissions",
                   }[inspector.kind]
                 }
               </h2>
             </div>
-            <button
-              type="button"
-              className="quiet-button icon-button"
-              onClick={close}
-              aria-label="Close inspector"
-              title="Close inspector"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                aria-hidden="true"
+            <div className="inspector-actions">
+              {debug && agent?.workflowId && !agentView && (
+                <button
+                  type="button"
+                  className="quiet-button"
+                  onClick={() => open({ ...agent, view: { kind: "debug" } })}
+                >
+                  Debug steps
+                </button>
+              )}
+              <button
+                type="button"
+                className="quiet-button icon-button"
+                onClick={close}
+                aria-label="Close inspector"
+                title="Close inspector"
               >
-                <path d="m6 6 12 12M6 18 18 6" />
-              </svg>
-            </button>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 6 12 12M6 18 18 6" />
+                </svg>
+              </button>
+            </div>
           </div>
-          <div className="inspector-content">
+          <div
+            className={`inspector-content${agent?.workflowId && !agentView ? " agent-history-scroll" : ""}`}
+            ref={inspectorContent}
+          >
             {inspector.kind === "debug" && (
               <DebugSteps history={history} actions={actions} />
             )}
@@ -1150,48 +1238,52 @@ function WorkspaceContent({
             )}
             {inspector.kind === "settings" && settings}
             {inspector.kind === "subagents" && (
-              <SubagentsPanel
-                key={scope}
-                execution={execution?.id === selected ? execution : undefined}
-                session={current}
-                fallbackName={models.workflowDisplayName(
-                  current?.reference ?? null,
-                  workflows,
-                )}
-                root={
-                  !execution || execution.id === selected
-                    ? activityRoot
-                    : undefined
-                }
-                states={workflowStates}
-                history={conversationHistory}
-                pending={pending}
-                loading={agentHistory.loading}
-                failed={agentHistory.failed}
-                workflowId={inspector.workflowId}
-                open={viewListedAgent}
-                renderActivity={(node, selectedHistory) => (
-                  <AgentActivity
-                    key={node.id}
-                    node={node}
-                    history={selectedHistory}
-                    active={Boolean(current?.active)}
-                    registry={stepRegistry}
-                    execution={
-                      execution?.id === selected ? execution : undefined
-                    }
-                    head={execution?.checkpoint.heads[node.id]}
-                    read={readAgentActivity}
-                    states={workflowStates}
-                    context={agentContext}
-                    actions={
-                      inspector.fromTree
-                        ? { ...actions, viewAgent: viewListedAgent }
-                        : actions
-                    }
-                  />
-                )}
-              />
+              <div className="agent-history-content" ref={agentContent}>
+                <SubagentsPanel
+                  key={scope}
+                  execution={execution?.id === selected ? execution : undefined}
+                  session={current}
+                  fallbackName={models.workflowDisplayName(
+                    current?.reference ?? null,
+                    workflows,
+                  )}
+                  root={
+                    !execution || execution.id === selected
+                      ? activityRoot
+                      : undefined
+                  }
+                  states={workflowStates}
+                  history={conversationHistory}
+                  pending={pending}
+                  loading={!agentView && agentHistory.loading}
+                  failed={!agentView && agentHistory.failed}
+                  workflowId={inspector.workflowId}
+                  open={viewListedAgent}
+                  renderActivity={(node, selectedHistory) => (
+                    <AgentActivity
+                      key={node.id}
+                      node={node}
+                      history={selectedHistory}
+                      active={Boolean(current?.active)}
+                      registry={stepRegistry}
+                      execution={
+                        execution?.id === selected ? execution : undefined
+                      }
+                      head={execution?.checkpoint.heads[node.id]}
+                      read={readAgentActivity}
+                      states={workflowStates}
+                      context={agentContext}
+                      view={agentView}
+                      onInspect={inspectAgentStep}
+                      actions={
+                        inspector.fromTree
+                          ? { ...actions, viewAgent: viewListedAgent }
+                          : actions
+                      }
+                    />
+                  )}
+                />
+              </div>
             )}
             {inspector.kind === "workflow-permissions" && workflowPermissions}
             {inspector.kind === "stats" && current && (

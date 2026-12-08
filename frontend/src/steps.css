@@ -27,8 +27,11 @@
     @apply my-1;
   }
   .agent-markdown[data-preview] {
+    @apply mb-2 border-b border-neutral-200 pb-1;
+  }
+  .agent-markdown[data-preview] > .markdown-content {
     @apply overflow-hidden;
-    max-block-size: 3rem;
+    max-block-size: 2lh;
   }
   .agent-text-toggle {
     @apply px-1.5 py-0.5 text-xs;

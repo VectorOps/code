@@ -221,6 +221,9 @@ vitest.test(
       .expect(readAgentActivity)
       .toHaveBeenCalledExactlyOnceWith(props.selected, "worker-wait");
     vitest.expect(feed.queryByText("The changes pass review.")).toBeNull();
+    vitest
+      .expect(pane.queryByRole("button", { name: "Debug steps" }))
+      .toBeNull();
     await userEvent
       .setup()
       .click(pane.getByRole("button", { name: "Back to Subagents" }));
@@ -244,6 +247,112 @@ vitest.test(
       />,
     );
     vitest.expect(pane.queryByText("Code reviewer")).toBeNull();
+  },
+);
+
+vitest.test(
+  "agent activity opens separate debug and step details views for older records",
+  async () => {
+    const props = workspaceProps();
+    const spawn: HistoryItem = {
+      position: 1,
+      step: {
+        id: "spawn",
+        workflow_id: "root",
+        operation: {
+          kind: "workflow.spawn",
+          child_workflow_id: "worker",
+          description: "Reviewer",
+        },
+        outcome: { kind: "completed" },
+      },
+    };
+    const message: HistoryItem = {
+      position: 2,
+      step: {
+        id: "worker-message",
+        workflow_id: "worker",
+        operation: { kind: "llm.generate" },
+        outcome: { kind: "completed", result: "Review complete" },
+      },
+    };
+    const workerProps = {
+      ...props,
+      history: [spawn],
+      execution: {
+        id: props.selected,
+        root_workflow_id: "root",
+        status: "running",
+        checkpoint: { heads: { root: "spawn", worker: "worker-message" } },
+      },
+      sessions: [
+        {
+          execution_id: props.selected,
+          root_workflow_id: "root",
+          reference: "builtin:coordinator",
+          status: "running",
+          active: true,
+          pending_inputs: 0,
+        },
+      ],
+      readAgentActivity: vitest.vi.fn(async () => ({
+        items: [message],
+        next_cursor: null,
+      })),
+    } satisfies ComponentProps<typeof Workspace>;
+    const contents = (debug: boolean) => (
+      <DebugProvider value={debug}>
+        <Workspace {...workerProps} />
+      </DebugProvider>
+    );
+    const view = render(contents(true));
+    const user = userEvent.setup();
+    await user.click(view.getByRole("button", { name: "Subagents" }));
+    const pane = within(view.getByLabelText("Work inspector"));
+    await user.click(pane.getByRole("button", { name: /Reviewer/ }));
+    const messageBody = await pane.findByText("Review complete");
+    vitest.expect(pane.queryByText(/Raw steps/)).toBeNull();
+
+    await user.click(messageBody);
+    vitest
+      .expect(pane.getByRole("heading", { name: "Activity details" }))
+      .toBeTruthy();
+    vitest.expect(pane.getByText("worker-message")).toBeTruthy();
+    vitest
+      .expect(pane.queryByRole("heading", { name: "Agent activity" }))
+      .toBeNull();
+    await user.click(
+      pane.getByRole("button", { name: "Back to Agent activity" }),
+    );
+    await user.click(pane.getByRole("button", { name: "Debug steps" }));
+    vitest
+      .expect(pane.getByRole("heading", { name: "Debug steps" }))
+      .toBeTruthy();
+    vitest.expect(pane.queryByText("Review complete")).toBeNull();
+    vitest
+      .expect(pane.queryByRole("button", { name: /workflow.spawn/ }))
+      .toBeNull();
+    await user.click(
+      pane.getByRole("button", { name: /llm.generate \/ completed/ }),
+    );
+    vitest.expect(pane.getByText("worker-message")).toBeTruthy();
+    await user.click(pane.getByRole("button", { name: "Back to Debug steps" }));
+    vitest
+      .expect(pane.getByRole("heading", { name: "Debug steps" }))
+      .toBeTruthy();
+    vitest.expect(workerProps.readAgentActivity).toHaveBeenCalledTimes(1);
+
+    view.rerender(contents(false));
+    vitest
+      .expect(pane.getByRole("heading", { name: "Agent activity" }))
+      .toBeTruthy();
+    vitest
+      .expect(pane.queryByRole("button", { name: "Debug steps" }))
+      .toBeNull();
+    view.rerender(contents(true));
+    vitest
+      .expect(pane.getByRole("heading", { name: "Agent activity" }))
+      .toBeTruthy();
   },
 );
 

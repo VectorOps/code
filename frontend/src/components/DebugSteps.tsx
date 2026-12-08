@@ -10,9 +10,11 @@ import { useDebug } from "./Diagnostics";
 export const DebugSteps = memo(function DebugSteps({
   history,
   actions,
+  inspect,
 }: {
   history: HistoryItem[];
   actions?: StepActions;
+  inspect?: (id: string) => void;
 }) {
   if (!useDebug()) return null;
   return (
@@ -25,11 +27,21 @@ export const DebugSteps = memo(function DebugSteps({
         .sort((a, b) => b.position - a.position)
         .map((item) => {
           const step = activity(item);
+          const label = `${item.position}. ${step.kind} / ${step.state}`;
+          if (inspect) {
+            return (
+              <button
+                key={step.id}
+                type="button"
+                className="quiet-button debug-step-link"
+                onClick={() => inspect(step.id)}
+              >
+                {label}
+              </button>
+            );
+          }
           return (
-            <LazyDetails
-              key={step.id}
-              summary={`${item.position}. ${step.kind} / ${step.state}`}
-            >
+            <LazyDetails key={step.id} summary={label}>
               {() => (
                 <>
                   {actions && (

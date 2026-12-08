@@ -87,8 +87,13 @@ test("frontend CSS preserves global layer order and appearance overrides", async
   assert.match(feedItem, /content-visibility:\s*visible/);
   assert.doesNotMatch(feedItem, /contain-intrinsic-size:/);
   const agentPreview = lastRule(css, ".agent-markdown[data-preview]");
-  assert.match(agentPreview, /overflow:\s*hidden/);
-  assert.match(agentPreview, /max-block-size:\s*3rem/);
+  assert.match(agentPreview, /border-bottom-width:/);
+  const agentPreviewBody = lastRule(
+    css,
+    ".agent-markdown[data-preview] > .markdown-content",
+  );
+  assert.match(agentPreviewBody, /overflow:\s*hidden/);
+  assert.match(agentPreviewBody, /max-block-size:\s*2lh/);
   assert.doesNotMatch(css, /\.agent-markdown\[data-preview="3"\]/);
   const historyDialog = lastRule(css, ".prompt-history-dialog");
   assert.match(

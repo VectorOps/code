@@ -33,7 +33,12 @@ export function StepCard({
         const control = event.target.closest(
           "a, button, input, textarea, select, summary, [role='button'], [contenteditable], [tabindex]",
         );
-        if (control && control !== event.currentTarget) return;
+        if (
+          control &&
+          control !== event.currentTarget &&
+          event.currentTarget.contains(control)
+        )
+          return;
         details.current?.focus({ preventScroll: true });
         open();
       }}

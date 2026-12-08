@@ -21,7 +21,6 @@ import * as presentation from "../models/workflow-display";
 import { toolDescription, type StepView } from "../models/steps";
 import { useDebug } from "./Diagnostics";
 import { MarkdownDisclosure } from "./MarkdownDisclosure";
-import { DebugSteps } from "./DebugSteps";
 
 function displayStyle(
   display: presentation.WorkflowDisplay,
@@ -189,12 +188,10 @@ function SubagentCard({
   node,
   actions,
   active,
-  debugSteps,
 }: {
   node: WorkflowNode;
   actions: StepActions;
   active: boolean;
-  debugSteps?: React.ReactNode;
 }) {
   const status = workflows.workflowStatus(
     node,
@@ -230,9 +227,7 @@ function SubagentCard({
             )}
           </>
         }
-      >
-        {debugSteps}
-      </MarkdownDisclosure>
+      />
     </section>
   );
 }
@@ -309,11 +304,6 @@ function WorkflowContents({
                 node={entry}
                 actions={actions}
                 active={active}
-                debugSteps={
-                  debug ? (
-                    <DebugSteps history={workflows.workflowRecords(entry)} />
-                  ) : undefined
-                }
               />
             );
           return (
@@ -576,13 +566,6 @@ function FeedContents({
           No messages yet. Internal workflow activity is available in Debug
           steps.
         </p>
-      )}
-      {root && debug && (
-        <DebugSteps
-          history={history.filter(
-            (item) => object(item.step).workflow_id === root.id,
-          )}
-        />
       )}
     </>
   );
