@@ -7,7 +7,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "vectorops-runner @ git+https://github.com/vectorops/runner.git@a4bd20a90a50fe031cb32f0d47d6c8e6db992a2d",
+    "vectorops-runner @ git+https://github.com/vectorops/runner.git@457c4eb5363f905fde0d2206bb10321a97327e64",
     "websockets>=15,<16",
     "jinja2>=3.1.6,<4",
 ]

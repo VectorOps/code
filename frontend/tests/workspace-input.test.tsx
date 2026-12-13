@@ -158,7 +158,7 @@ vitest.test(
         resolveOlder = resolve;
       },
     );
-    const readSubagentHistory = vitest.vi.fn().mockReturnValueOnce(older);
+    const readSubagentSpawns = vitest.vi.fn().mockReturnValueOnce(older);
     const readHistoryReferences = vitest.vi.fn(
       async (_executionId: string, head: string, ids: string[]) => ({
         items: (head === "send"
@@ -182,10 +182,9 @@ vitest.test(
       workflowStates,
       hasOlder: true,
       pending: [],
-      readSubagentHistory,
+      readSubagentSpawns,
       readHistoryReferences,
       readAgentActivity,
-      agentRoster: reviewerRoster,
     };
     const view = render(
       <Workspace {...renderProps} history={[receive, send]} />,
@@ -206,9 +205,7 @@ vitest.test(
         ["reply"],
         undefined,
       );
-    await act(async () =>
-      resolveOlder({ items: [spawn, reply, waiting], next_cursor: null }),
-    );
+    await act(async () => resolveOlder({ items: [spawn], next_cursor: null }));
     vitest
       .expect(await feed.findByText("Result from Code reviewer"))
       .toBeTruthy();
@@ -216,14 +213,37 @@ vitest.test(
     vitest.expect(feed.queryByText("Reply to parent")).toBeNull();
     vitest.expect(feed.queryByText("Code reviewer")).toBeNull();
 
+    view.rerender(
+      <Workspace
+        {...renderProps}
+        history={[receive, send]}
+        agentRoster={reviewerRoster}
+      />,
+    );
     await userEvent
       .setup()
       .click(view.getByRole("button", { name: "Subagents" }));
     const pane = within(view.getByLabelText("Work inspector"));
     vitest.expect(pane.getByText("Code reviewer")).toBeTruthy();
-    vitest.expect(readSubagentHistory).toHaveBeenCalledTimes(1);
+    vitest
+      .expect(readSubagentSpawns)
+      .toHaveBeenCalledExactlyOnceWith(props.selected, ["worker"], undefined);
+    vitest
+      .expect(readHistoryReferences)
+      .toHaveBeenCalledWith(
+        props.selected,
+        "send",
+        ["worker-spawn"],
+        undefined,
+      );
     vitest.expect(readAgentActivity).not.toHaveBeenCalled();
-    view.rerender(<Workspace {...renderProps} history={[send]} />);
+    view.rerender(
+      <Workspace
+        {...renderProps}
+        history={[send]}
+        agentRoster={reviewerRoster}
+      />,
+    );
     vitest.expect(pane.getByText("Code reviewer")).toBeTruthy();
     vitest.expect(feed.getByText("Task for Code reviewer")).toBeTruthy();
     vitest.expect(feed.queryByText("The changes pass review.")).toBeNull();
@@ -248,8 +268,10 @@ vitest.test(
       step: {
         id: "replacement",
         workflow_id: "root",
-        operation: { kind: "echo" },
-        outcome: { kind: "completed", result: "Different branch" },
+        operation: (
+          send.step as { operation: NonNullable<HistoryItem["step"]> }
+        ).operation,
+        outcome: { kind: "pending" },
       },
     };
     view.rerender(
@@ -264,6 +286,8 @@ vitest.test(
       />,
     );
     vitest.expect(pane.queryByText("Code reviewer")).toBeNull();
+    vitest.expect(feed.queryByText("Task for Code reviewer")).toBeNull();
+    vitest.expect(feed.getByText("Task for Review worker")).toBeTruthy();
   },
 );
 
@@ -487,10 +511,7 @@ vitest.test(
         },
       },
     };
-    const readSubagentHistory = vitest.vi
-      .fn()
-      .mockResolvedValueOnce({ items: early.slice(2), next_cursor: "older" })
-      .mockResolvedValueOnce({ items: early.slice(0, 2), next_cursor: null });
+    const readSubagentSpawns = vitest.vi.fn();
     const readHistoryReferences = vitest.vi.fn(
       async (_executionId: string, head: string, ids: string[]) => {
         const records =
@@ -528,7 +549,7 @@ vitest.test(
       execution,
       history,
       hasOlder: true,
-      readSubagentHistory,
+      readSubagentSpawns,
       readHistoryReferences,
       readAgentActivity,
       agentRoster: {
@@ -576,7 +597,7 @@ vitest.test(
     vitest
       .expect(opener.previousElementSibling)
       .toBe(view.getByRole("button", { name: "Settings" }));
-    vitest.expect(readSubagentHistory).not.toHaveBeenCalled();
+    vitest.expect(readSubagentSpawns).not.toHaveBeenCalled();
     await user.click(opener);
     const panel = within(view.getByLabelText("Work inspector"));
     vitest
@@ -636,7 +657,7 @@ vitest.test(
     );
     vitest.expect(await panel.findByText("Checking evidence now")).toBeTruthy();
     await user.click(panel.getByRole("button", { name: "Back to Subagents" }));
-    vitest.expect(readSubagentHistory).not.toHaveBeenCalled();
+    vitest.expect(readSubagentSpawns).not.toHaveBeenCalled();
     vitest
       .expect(
         within(

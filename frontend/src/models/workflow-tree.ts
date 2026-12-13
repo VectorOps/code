@@ -1,6 +1,11 @@
 import { object, text, type Json } from "./json";
 import { messageText } from "./activity";
-import type { HistoryItem, InputRequest, WorkflowState } from "./runner";
+import type {
+  HistoryItem,
+  InputRequest,
+  LiveAgent,
+  WorkflowState,
+} from "./runner";
 import { resolveDisplay } from "./workflow-display";
 import { isChatRequest } from "./runner";
 import type { Subagent } from "./subagents";
@@ -33,6 +38,7 @@ type WorkflowInputs = { chat: InputRequest[]; decisions: InputRequest[] };
 type WorkflowContext = {
   references?: HistoryItem[];
   subagents?: Record<string, Subagent>;
+  liveAgents?: ReadonlyMap<string, LiveAgent>;
   includeCachedChildren?: boolean;
 };
 const inputViews = new WeakMap<InputRequest[], WorkflowInputs>();
@@ -270,6 +276,7 @@ export function workflowTree(
   }
   const label = (id: string) =>
     context.subagents?.[id]?.description ||
+    context.liveAgents?.get(id)?.description ||
     nodes.get(id)?.label ||
     resolveDisplay(states[id], "Worker").label;
   for (const value of nodes.values()) {
@@ -305,6 +312,7 @@ export function workflowTree(
           const child = nodes.get(id);
           const selectedChild = child?.parent === value ? child : undefined;
           const cachedChild = context.subagents?.[id];
+          const liveChild = context.liveAgents?.get(id);
           const workflow =
             selectedChild?.workflow ??
             (child?.parent ? undefined : states[id]) ??
@@ -315,6 +323,9 @@ export function workflowTree(
             text(selectedChild?.spawn?.operation.description).trim() ||
             (cachedChild?.parentId === value.id
               ? cachedChild.description
+              : "") ||
+            (liveChild?.parent_workflow_id === value.id
+              ? liveChild.description
               : "") ||
             text(workflow?.description).trim();
           const name =

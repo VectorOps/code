@@ -3,6 +3,8 @@ import type { Json, Params } from "../models/json";
 import type * as models from "../models/runner";
 
 export class RunnerApi {
+  private spawnLookupUnavailable = false;
+
   constructor(readonly connection: RunnerConnection) {}
 
   async workspace(): Promise<string> {
@@ -143,6 +145,29 @@ export class RunnerApi {
       selection: "tail",
       ...query,
     });
+  }
+  async historySpawns(
+    execution_id: string,
+    spawn_child_ids: string[],
+    cursor?: string,
+  ): Promise<models.HistoryPage> {
+    if (!this.spawnLookupUnavailable) {
+      try {
+        return await this.connection.request("history.spawns", {
+          execution_id,
+          spawn_child_ids,
+          ...(cursor ? { cursor } : {}),
+        });
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          !error.message.startsWith("unsupported_method:")
+        )
+          throw error;
+        this.spawnLookupUnavailable = true;
+      }
+    }
+    return { items: [], next_cursor: null };
   }
   start(
     reference: string,

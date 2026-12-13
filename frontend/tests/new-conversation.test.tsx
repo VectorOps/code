@@ -69,6 +69,7 @@ function mockRunner(host = settingsHost()) {
     followHistory: vitest.vi.fn(),
     trimHistory: vitest.vi.fn(),
     loadOlderHistory: vitest.vi.fn(async () => {}),
+    loadWorkflowMetadata: vitest.vi.fn(),
     execution: undefined,
     agentRoster: undefined,
     workflowStates: {},

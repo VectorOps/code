@@ -28,7 +28,7 @@ import { useHistoryLimits } from "../hooks/useHistoryLimits";
 import { ProjectLlmSetup } from "../components/ProjectLlmSetup";
 import type {
   ReadAgentActivity,
-  ReadSubagentHistory,
+  ReadSubagentSpawns,
   ReadHistoryReferences,
 } from "../hooks/useSubagentHistory";
 
@@ -68,17 +68,13 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
           })
       : undefined;
   }, [runner.api, runner.status]);
-  const readSubagentHistory = React.useMemo<
-    ReadSubagentHistory | undefined
+  const readSubagentSpawns = React.useMemo<
+    ReadSubagentSpawns | undefined
   >(() => {
     const api = runner.api;
     return api && runner.status === "Connected"
-      ? (executionId, beforeStepId, cursor) =>
-          api.history(executionId, {
-            limit: 500,
-            before_step_id: beforeStepId,
-            cursor,
-          })
+      ? (executionId, childIds, cursor) =>
+          api.historySpawns(executionId, childIds, cursor)
       : undefined;
   }, [runner.api, runner.status]);
   const readAgentActivity = React.useMemo<ReadAgentActivity | undefined>(() => {
@@ -228,7 +224,8 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
         }}
         onDelete={runner.deleteExecution}
         loadDiskUsage={loadDiskUsage}
-        readSubagentHistory={readSubagentHistory}
+        readSubagentSpawns={readSubagentSpawns}
+        loadWorkflowMetadata={runner.loadWorkflowMetadata}
         readHistoryReferences={readHistoryReferences}
         readAgentActivity={readAgentActivity}
         onReply={runner.reply}

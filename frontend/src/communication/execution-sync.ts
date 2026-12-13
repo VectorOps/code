@@ -6,6 +6,8 @@ import {
 import type { RunnerApi } from "./runner-api";
 import { object, text, type Params } from "../models/json";
 import type * as models from "../models/runner";
+import { workflowMetadataIds } from "../models/workflow-metadata";
+import { selectedHistory } from "../models/selected-history";
 
 export type ExecutionView = {
   execution?: models.Execution;
@@ -192,19 +194,41 @@ export class ExecutionSync {
     current: () => boolean,
     known: Record<string, models.WorkflowState> = {},
   ): Promise<Record<string, models.WorkflowState>> {
-    const ids = new Set([
-      ...[...this.history.snapshot.items].reverse().flatMap((item) => {
-        const step = object(item.step);
-        return [
-          text(object(step.operation).child_workflow_id),
-          text(step.workflow_id),
-        ];
-      }),
-      ...[...pending].reverse().map((request) => request.workflow_id ?? ""),
-      ...Object.keys(execution.checkpoint.heads).reverse(),
+    const ids = workflowMetadataIds(
+      selectedHistory(this.history.snapshot.items, execution),
+      pending,
       execution.root_workflow_id,
-    ]);
-    const missing = [...ids].filter((id) => id && !known[id]);
+    );
+    return this.fetchWorkflowStates(ids, current, known);
+  }
+
+  async loadWorkflowMetadata(ids: string[], active: () => boolean) {
+    if (this.loading || !active()) return;
+    const generation = this.generation;
+    const current = () => active() && generation === this.generation;
+    const loaded = await this.fetchWorkflowStates(
+      ids,
+      current,
+      this.state.workflowStates,
+    );
+    if (
+      !current() ||
+      !Object.keys(loaded).some((id) => !this.state.workflowStates?.[id])
+    )
+      return;
+    this.state = {
+      ...this.state,
+      workflowStates: { ...loaded, ...this.state.workflowStates },
+    };
+    this.emit();
+  }
+
+  private async fetchWorkflowStates(
+    ids: string[],
+    current: () => boolean,
+    known: Record<string, models.WorkflowState> = {},
+  ): Promise<Record<string, models.WorkflowState>> {
+    const missing = ids.filter((id) => !Object.hasOwn(known, id));
     const states = { ...known };
     for (
       let offset = 0;
@@ -215,12 +239,23 @@ export class ExecutionSync {
       const loaded = await Promise.all(
         missing
           .slice(offset, offset + workflowStateBatchSize)
-          .map(
-            async (id) =>
-              [id, await this.api.workflowState(this.executionId, id)] as const,
-          ),
+          .map(async (id) => {
+            try {
+              return [
+                id,
+                await this.api.workflowState(this.executionId, id),
+              ] as const;
+            } catch (error) {
+              if (
+                error instanceof Error &&
+                error.message.startsWith("not_found:")
+              )
+                return;
+              throw error;
+            }
+          }),
       );
-      Object.assign(states, Object.fromEntries(loaded));
+      for (const entry of loaded) if (entry) states[entry[0]] = entry[1];
     }
     return states;
   }

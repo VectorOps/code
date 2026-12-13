@@ -4,16 +4,14 @@ import type { Execution, HistoryItem, HistoryPage } from "../models/runner";
 import { selectedWorkflowPaths } from "../models/selected-history";
 import {
   agentReferences,
-  isAgentTargetTool,
+  referencedAgentWorkflows,
   stepView,
-  toolDescription,
-  toolPayload,
 } from "../models/steps";
 import { subagentSpawn, type Subagent } from "../models/subagents";
 
-export type ReadSubagentHistory = (
+export type ReadSubagentSpawns = (
   executionId: string,
-  beforeStepId: string,
+  childIds: string[],
   cursor?: string,
 ) => Promise<HistoryPage>;
 export type ReadHistoryReferences = (
@@ -119,16 +117,16 @@ export function useSubagentHistory({
   history,
   execution,
   hasOlder,
-  discoverActivity,
-  readHistory,
+  activityWorkflow,
+  readSpawns,
   readReferences,
 }: {
   scope: string;
   history: HistoryItem[];
   execution?: Execution;
   hasOlder: boolean;
-  discoverActivity: boolean;
-  readHistory?: ReadSubagentHistory;
+  activityWorkflow?: string;
+  readSpawns?: ReadSubagentSpawns;
   readReferences?: ReadHistoryReferences;
 }) {
   const paths = useMemo(
@@ -139,7 +137,7 @@ export function useSubagentHistory({
   const [cache, setCache] = useState<{
     scope: string;
     candidates: Record<string, Subagent>;
-    scanned: boolean;
+    lookedUp: ReadonlySet<string>;
     failed?: boolean;
   }>();
   const loaded = useMemo(
@@ -166,7 +164,7 @@ export function useSubagentHistory({
         ...prior,
         scope,
         candidates: { ...prior?.candidates, ...loaded },
-        scanned: prior?.scanned ?? false,
+        lookedUp: prior?.lookedUp ?? new Set(),
       };
     });
   }, [scope, loaded]);
@@ -175,49 +173,52 @@ export function useSubagentHistory({
     () => ({ ...(prior?.candidates ?? noAgents), ...loaded }),
     [prior?.candidates, loaded],
   );
-  const needsDiscovery = useMemo(
-    () =>
-      discoverActivity ||
-      selected.some((item) => {
-        const step = stepView(item, selected);
-        if (
-          agentReferences(step).some(
-            ({ workflow }) => workflow && !candidates[workflow],
-          )
-        )
-          return true;
-        if (step.kind !== "llm.tool") return false;
-        const tool = toolDescription(step);
-        if (!isAgentTargetTool(tool.name)) return false;
-        const id =
-          text(object(tool.arguments).agent_id) ||
-          text(object(toolPayload(tool.output)).agent_id);
-        return Boolean(id && !candidates[id]);
-      }),
-    [discoverActivity, selected, candidates],
-  );
+  const missing = useMemo(() => {
+    const ids = new Set<string>();
+    if (activityWorkflow) ids.add(activityWorkflow);
+    for (const item of selected)
+      for (const id of referencedAgentWorkflows(stepView(item))) ids.add(id);
+    for (const id of ids) {
+      const parent = candidates[id]?.parentId;
+      if (parent && parent !== execution?.root_workflow_id) ids.add(parent);
+    }
+    return JSON.stringify(
+      [...ids].filter(
+        (id) => !Object.hasOwn(candidates, id) && !prior?.lookedUp.has(id),
+      ),
+    );
+  }, [
+    activityWorkflow,
+    selected,
+    candidates,
+    execution?.root_workflow_id,
+    prior?.lookedUp,
+  ]);
   const executionId = execution?.id;
-  const before = hasOlder && history[0] ? stepId(history[0]) : "";
   const loading = Boolean(
-    executionId && readHistory && needsDiscovery && before && !prior?.scanned,
+    executionId && readSpawns && hasOlder && missing !== "[]",
   );
   useEffect(() => {
-    if (!readHistory || !executionId || !loading || !before) return;
+    if (!readSpawns || !executionId || !loading) return;
     let current = true;
-    async function discover(read: ReadSubagentHistory, id: string) {
+    const ids: string[] = JSON.parse(missing);
+    async function discover(read: ReadSubagentSpawns, id: string) {
       const found: Record<string, Subagent> = {};
-      let cursor: string | undefined;
       let failed = false;
       try {
-        do {
-          const page = await read(id, before, cursor);
-          if (!current) return;
-          for (const item of page.items) {
-            const spawn = subagentSpawn(item);
-            if (spawn) found[spawn.id] = spawn;
-          }
-          cursor = page.next_cursor ?? undefined;
-        } while (cursor);
+        for (let offset = 0; offset < ids.length; offset += 100) {
+          const batch = ids.slice(offset, offset + 100);
+          let cursor: string | undefined;
+          do {
+            const page = await read(id, batch, cursor);
+            if (!current) return;
+            for (const item of page.items) {
+              const spawn = subagentSpawn(item);
+              if (spawn && batch.includes(spawn.id)) found[spawn.id] = spawn;
+            }
+            cursor = page.next_cursor ?? undefined;
+          } while (cursor);
+        }
       } catch {
         failed = true;
       }
@@ -228,15 +229,18 @@ export function useSubagentHistory({
             ...found,
             ...(previous?.scope === scope ? previous.candidates : {}),
           },
-          scanned: true,
+          lookedUp: new Set([
+            ...(previous?.scope === scope ? previous.lookedUp : []),
+            ...ids,
+          ]),
           failed,
         }));
     }
-    void discover(readHistory, executionId);
+    void discover(readSpawns, executionId);
     return () => {
       current = false;
     };
-  }, [scope, executionId, readHistory, loading, before]);
+  }, [scope, executionId, readSpawns, loading, missing]);
 
   const visibleIds = useMemo(() => new Set(selected.map(stepId)), [selected]);
   const spawnRequests = useMemo(

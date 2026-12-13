@@ -304,6 +304,21 @@ export function useRunner(
     }
   }, []);
 
+  const loadWorkflowMetadata = React.useCallback(
+    (executionId: string, ids: string[]) => {
+      const sync = executionSync.current;
+      const current = () =>
+        ready.current &&
+        executionSync.current === sync &&
+        selectedRef.current === executionId;
+      if (sync && current())
+        void sync.loadWorkflowMetadata(ids, current).catch((reason) => {
+          if (current()) setError(String(reason));
+        });
+    },
+    [],
+  );
+
   const loadMoreSessions = React.useCallback(
     async (includeHidden = false) => {
       if (!sessionSync || !ready.current) return false;
@@ -457,6 +472,7 @@ export function useRunner(
     followHistory,
     trimHistory,
     loadOlderHistory,
+    loadWorkflowMetadata,
     execution,
     agentRoster: roster?.executionId === selected ? roster.value : undefined,
     workflowStates,

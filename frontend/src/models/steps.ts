@@ -360,6 +360,19 @@ export function isAgentTargetTool(name: string | undefined): boolean {
   );
 }
 
+export function referencedAgentWorkflows(step: StepView): string[] {
+  const ids = agentReferences(step).map(({ workflow }) => workflow);
+  if (step.kind === "llm.tool") {
+    const tool = toolDescription(step);
+    if (isAgentTargetTool(tool.name))
+      ids.push(
+        text(object(tool.arguments).agent_id) ||
+          text(object(toolPayload(tool.output)).agent_id),
+      );
+  }
+  return ids.filter(Boolean);
+}
+
 export function approvalToolDescription(request: InputRequest) {
   const call = object(object(request.payload).call);
   return {

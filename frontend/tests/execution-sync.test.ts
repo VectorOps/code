@@ -66,6 +66,25 @@ function setup() {
   return { sync, reads, apply, view: () => view };
 }
 
+function loadSpawns(reads: ReturnType<typeof setup>["reads"], ids: string[]) {
+  reads.execution.mockResolvedValue({
+    ...execution,
+    checkpoint: { heads: { root: `spawn-${ids.length - 1}` } },
+  });
+  reads.history.mockResolvedValue({
+    items: ids.map((id, index) => ({
+      position: index + 1,
+      step: {
+        id: `spawn-${index}`,
+        previous_step_id: index ? `spawn-${index - 1}` : null,
+        workflow_id: "root",
+        operation: { kind: "workflow.spawn", child_workflow_id: id },
+      },
+    })),
+    next_cursor: null,
+  });
+}
+
 test("live roster is independent of history and ignores an older opening snapshot", async () => {
   const { sync, reads, apply, view } = setup();
   let resolveRoster!: (roster: models.AgentRoster) => void;
@@ -333,20 +352,47 @@ test("disconnect discards in-flight bootstrap responses and reconnect reloads th
   expect(reads.inboxes).not.toHaveBeenCalled();
 });
 
-test("saved presentation is loaded for checkpoint, history, spawn and pending workflows", async () => {
+test("saved presentation is loaded for the view, not for checkpoint-only workflows", async () => {
   const { sync, reads, view } = setup();
   reads.execution.mockResolvedValue({
     ...execution,
-    checkpoint: { heads: { checkpoint: "head" } },
+    checkpoint: {
+      heads: {
+        ...Object.fromEntries(
+          Array.from({ length: 2048 }, (_, index) => [
+            `child-${index}`,
+            "head",
+          ]),
+        ),
+        root: "launch",
+        history: "spawn",
+      },
+    },
   });
   reads.history.mockResolvedValue({
     items: [
       {
         position: 1,
         step: {
+          id: "launch",
+          workflow_id: "root",
+          operation: { kind: "workflow.spawn", child_workflow_id: "history" },
+        },
+      },
+      {
+        position: 2,
+        step: {
           id: "spawn",
           workflow_id: "history",
           operation: { kind: "workflow.spawn", child_workflow_id: "spawned" },
+        },
+      },
+      {
+        position: 3,
+        step: {
+          id: "abandoned",
+          workflow_id: "root",
+          operation: { kind: "workflow.spawn", child_workflow_id: "discarded" },
         },
       },
     ],
@@ -355,25 +401,29 @@ test("saved presentation is loaded for checkpoint, history, spawn and pending wo
   reads.pending.mockResolvedValue([{ ...request, workflow_id: "pending" }]);
   await sync.synchronize(() => true);
   expect(Object.keys(view().workflowStates ?? {}).sort()).toEqual([
-    "checkpoint",
     "history",
     "pending",
     "root",
     "spawned",
   ]);
-  expect(reads.workflow).toHaveBeenCalledTimes(5);
+  expect(reads.workflow).toHaveBeenCalledTimes(4);
   expect(reads.workflow).toHaveBeenCalledWith("execution", "root");
 });
 
 test("loading older history fetches only missing workflow metadata", async () => {
   const { sync, reads, view } = setup();
   sync.configureHistory({ initial: 1, older: 1, target: 1, maximum: 2 });
+  reads.execution.mockResolvedValue({
+    ...execution,
+    checkpoint: { heads: { root: "latest" } },
+  });
   reads.history.mockResolvedValueOnce({
     items: [
       {
         position: 2,
         step: {
           id: "latest",
+          previous_step_id: "old",
           workflow_id: "root",
           operation: { kind: "llm.generate" },
         },
@@ -389,8 +439,8 @@ test("loading older history fetches only missing workflow metadata", async () =>
         position: 1,
         step: {
           id: "old",
-          workflow_id: "old-child",
-          operation: { kind: "llm.generate" },
+          workflow_id: "root",
+          operation: { kind: "workflow.spawn", child_workflow_id: "old-child" },
         },
       },
     ],
@@ -408,16 +458,11 @@ test("loading older history fetches only missing workflow metadata", async () =>
 
 test("workflow metadata loads backwards in sequential batches below the RPC cap", async () => {
   const { sync, reads, view } = setup();
-  const ids = [
-    "root",
-    ...Array.from({ length: 464 }, (_, index) => `workflow-${index}`),
-  ];
-  reads.execution.mockResolvedValue({
-    ...execution,
-    checkpoint: {
-      heads: Object.fromEntries(ids.map((id) => [id, `${id}-head`])),
-    },
-  });
+  const children = Array.from(
+    { length: 464 },
+    (_, index) => `workflow-${index}`,
+  );
+  loadSpawns(reads, children);
   let outstanding = 0;
   let peak = 0;
   const releases: (() => void)[] = [];
@@ -433,9 +478,10 @@ test("workflow metadata loads backwards in sequential batches below the RPC cap"
       }),
   );
   const loading = sync.synchronize(() => true);
-  const newestFirst = [...ids].reverse();
-  for (let offset = 0; offset < ids.length; offset += 32) {
-    const end = Math.min(offset + 32, ids.length);
+  const newestFirst = [...children].reverse();
+  newestFirst.splice(1, 0, "root");
+  for (let offset = 0; offset < newestFirst.length; offset += 32) {
+    const end = Math.min(offset + 32, newestFirst.length);
     await vi.waitFor(() => expect(reads.workflow).toHaveBeenCalledTimes(end));
     expect(reads.workflow.mock.calls.map((call) => call[1])).toEqual(
       newestFirst.slice(0, end),
@@ -455,38 +501,17 @@ test("workflow metadata loads backwards in sequential batches below the RPC cap"
 
 test("newest history references take priority and workflow IDs are deduplicated", async () => {
   const { sync, reads } = setup();
-  reads.execution.mockResolvedValue({
-    ...execution,
-    checkpoint: { heads: { root: "head", older: "old", newer: "new" } },
-  });
-  reads.history.mockResolvedValue({
-    items: [
-      {
-        position: 1,
-        step: { id: "old", workflow_id: "older" },
-      },
-      {
-        position: 2,
-        step: {
-          id: "new",
-          workflow_id: "newer",
-          operation: { kind: "workflow.spawn", child_workflow_id: "child" },
-        },
-      },
-    ],
-    next_cursor: null,
-  });
+  loadSpawns(reads, ["older", "newer"]);
   reads.pending.mockResolvedValue([
     { ...request, workflow_id: "newer" },
     { ...request, workflow_id: "pending" },
   ]);
   await sync.synchronize(() => true);
   expect(reads.workflow.mock.calls.map((call) => call[1])).toEqual([
-    "child",
     "newer",
+    "root",
     "older",
     "pending",
-    "root",
   ]);
 });
 
@@ -494,17 +519,10 @@ test.each(["invalidated", "inactive"])(
   "%s workflow metadata loading does not schedule another batch",
   async (reason) => {
     const { sync, reads, view } = setup();
-    reads.execution.mockResolvedValue({
-      ...execution,
-      checkpoint: {
-        heads: Object.fromEntries(
-          Array.from({ length: 65 }, (_, index) => [
-            `workflow-${index}`,
-            "head",
-          ]),
-        ),
-      },
-    });
+    loadSpawns(
+      reads,
+      Array.from({ length: 65 }, (_, index) => `workflow-${index}`),
+    );
     let finish = () => {};
     const batch = new Promise<void>((resolve) => (finish = resolve));
     reads.workflow.mockImplementation(async (_execution, id) => {
@@ -537,5 +555,71 @@ test("workflow state uses the persisted workflow RPC", async () => {
   expect(request).toHaveBeenCalledWith("workflows.state", {
     execution_id: "execution",
     workflow_id: "child",
+  });
+});
+
+test("a referenced agent can be loaded without its spawn, and a missing target cannot block the transcript", async () => {
+  const { sync, reads, view } = setup();
+  reads.execution.mockResolvedValue({
+    ...execution,
+    checkpoint: { heads: { root: "step-2" } },
+  });
+  const tool = (id: string, position: number) => ({
+    position,
+    step: {
+      id: `step-${position}`,
+      previous_step_id: position > 1 ? `step-${position - 1}` : null,
+      workflow_id: "root",
+      operation: {
+        kind: "llm.tool",
+        input: { call: { name: "send_agent", arguments: { agent_id: id } } },
+      },
+      outcome: { kind: "failed" },
+    },
+  });
+  reads.history.mockResolvedValue({
+    items: [tool("worker", 1), tool("unknown", 2)],
+    next_cursor: null,
+  });
+  const workflow = reads.workflow.getMockImplementation()!;
+  reads.workflow.mockImplementation(async (executionId, id) => {
+    if (id === "unknown")
+      throw new Error("not_found: requested record or file does not exist");
+    return workflow(executionId, id);
+  });
+  await sync.synchronize(() => true);
+  expect(view().history.items).toHaveLength(2);
+  expect(Object.keys(view().workflowStates ?? {}).sort()).toEqual([
+    "root",
+    "worker",
+  ]);
+  reads.workflow.mockClear();
+  await sync.loadWorkflowMetadata(["worker", "inspected"], () => true);
+  expect(reads.workflow).toHaveBeenCalledExactlyOnceWith(
+    "execution",
+    "inspected",
+  );
+  expect(view().workflowStates?.inspected.id).toBe("inspected");
+});
+
+test("older Runners fall back without requesting history pages for missing spawns", async () => {
+  const connection = new RunnerConnection("ws://localhost", "test");
+  const request = vi
+    .spyOn(connection, "request")
+    .mockRejectedValueOnce(
+      new Error("unsupported_method: unknown method: history.spawns"),
+    );
+  const api = new RunnerApi(connection);
+  expect(await api.historySpawns("execution", ["child"])).toEqual({
+    items: [],
+    next_cursor: null,
+  });
+  expect(await api.historySpawns("execution", ["another-child"])).toEqual({
+    items: [],
+    next_cursor: null,
+  });
+  expect(request).toHaveBeenCalledExactlyOnceWith("history.spawns", {
+    execution_id: "execution",
+    spawn_child_ids: ["child"],
   });
 });

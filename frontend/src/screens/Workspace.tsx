@@ -7,11 +7,12 @@ import {
   type WorkflowNode,
 } from "../models/workflow-tree";
 import { branchSuccessors, selectedHistory } from "../models/selected-history";
+import { workflowMetadataIds } from "../models/workflow-metadata";
 import {
   useSubagentHistory,
   type ReadAgentActivity,
   type ReadHistoryReferences,
-  type ReadSubagentHistory,
+  type ReadSubagentSpawns,
 } from "../hooks/useSubagentHistory";
 import {
   defaultHistoryLimits,
@@ -91,6 +92,7 @@ function AgentActivity({
   execution,
   head,
   read,
+  loadMetadata,
   states,
   context,
   view,
@@ -104,6 +106,7 @@ function AgentActivity({
   execution?: models.Execution;
   head?: string;
   read?: ReadAgentActivity;
+  loadMetadata?: (executionId: string, ids: string[]) => void;
   states?: Record<string, models.WorkflowState>;
   context?: Parameters<typeof workflowProjection>[4];
   view?: AgentView;
@@ -143,6 +146,17 @@ function AgentActivity({
       checkpoint: { heads: { ...execution.checkpoint.heads, [node.id]: head } },
     });
   }, [execution, head, loaded, history, node.id]);
+  React.useEffect(() => {
+    if (!executionId || !loadMetadata) return;
+    loadMetadata(
+      executionId,
+      workflowMetadataIds(
+        activityHistory === history ? [] : activityHistory,
+        [],
+        node.id,
+      ),
+    );
+  }, [executionId, loadMetadata, activityHistory, history, node.id]);
   const activityNode = React.useMemo(
     () =>
       activityHistory === history
@@ -247,7 +261,8 @@ function WorkspaceContent({
   onResume,
   onDelete,
   loadDiskUsage,
-  readSubagentHistory,
+  readSubagentSpawns,
+  loadWorkflowMetadata,
   readHistoryReferences,
   readAgentActivity,
   onReply,
@@ -304,7 +319,8 @@ function WorkspaceContent({
   onResume?: () => Promise<void>;
   onDelete?: (executionId: string) => Promise<boolean>;
   loadDiskUsage?: (executionId: string) => Promise<models.WorkflowDiskUsage>;
-  readSubagentHistory?: ReadSubagentHistory;
+  readSubagentSpawns?: ReadSubagentSpawns;
+  loadWorkflowMetadata?: (executionId: string, ids: string[]) => void;
   readHistoryReferences?: ReadHistoryReferences;
   readAgentActivity?: ReadAgentActivity;
   onReply: (
@@ -394,14 +410,19 @@ function WorkspaceContent({
     history,
     execution: execution?.id === selected ? execution : undefined,
     hasOlder,
-    discoverActivity: Boolean(agent?.workflowId && !activityAgent),
-    readHistory: readSubagentHistory,
+    activityWorkflow: activityAgent ? undefined : agent?.workflowId,
+    readSpawns: readSubagentSpawns,
     readReferences: readHistoryReferences,
   });
   const { selected: conversationHistory, references, agents } = agentHistory;
+  const liveAgents = React.useMemo(
+    () =>
+      new Map(agentRoster?.agents.map((entry) => [entry.workflow_id, entry])),
+    [agentRoster],
+  );
   const agentContext = React.useMemo(
-    () => ({ references, subagents: agents }),
-    [references, agents],
+    () => ({ references, subagents: agents, liveAgents }),
+    [references, agents, liveAgents],
   );
   const successors = React.useMemo(
     () => branchSuccessors(history, execution),
@@ -1287,6 +1308,7 @@ function WorkspaceContent({
                       }
                       head={execution?.checkpoint.heads[node.id]}
                       read={readAgentActivity}
+                      loadMetadata={loadWorkflowMetadata}
                       states={workflowStates}
                       context={agentContext}
                       view={agentView}
