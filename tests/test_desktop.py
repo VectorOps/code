@@ -14,10 +14,33 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.typing import Origin
 
-from vectorops_code.desktop import launch, validate_endpoint
+from vectorops_code.desktop import _remote_workspace, launch, validate_endpoint
 from vectorops_code.assets import AssetServer
+from vectorops_code import credentials
+from vectorops_code.launcher import Catalog, LocalProject, RemoteProject
 from vectorops_code import worker as worker_module
 from vectorops_code.worker import Worker
+
+
+@pytest.fixture(autouse=True)
+def launcher_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("VECTOROPS_CODE_CONFIG_DIR", str(tmp_path / "credentials"))
+
+
+@pytest.fixture
+def picker_window() -> Iterator[tuple[MagicMock, MagicMock]]:
+    webview = MagicMock()
+    window = webview.create_window.return_value
+    with (
+        patch.dict("sys.modules", {"webview": webview}),
+        patch("vectorops_code.desktop.AssetServer") as assets,
+        patch("vectorops_code.desktop.Worker") as worker,
+    ):
+        assets.return_value.__enter__.return_value.origin = "http://127.0.0.1:8766"
+        window.get_current_url.return_value = "http://127.0.0.1:8766/?mode=picker"
+        worker.return_value.start.return_value = "ws://127.0.0.1:8765"
+        yield webview, worker
 
 
 @pytest.fixture(autouse=True)
@@ -89,6 +112,152 @@ def test_window_title_includes_workspace(
     )
     assets.assert_called_once_with(port=0)
     worker.return_value.close.assert_called_once_with(raise_failure=True)
+    (project,) = Catalog().recent()
+    assert isinstance(project, LocalProject) and project.path == str(
+        workspace.resolve()
+    )
+
+
+def test_picker_starts_no_worker_until_selection_and_relocates(
+    picker_window: tuple[MagicMock, MagicMock], tmp_path: Path
+) -> None:
+    webview, worker = picker_window
+    window = webview.create_window.return_value
+    catalog = Catalog()
+    catalog.remember_local(tmp_path / "old")
+    (project,) = catalog.recent()
+
+    def select(*args: object, **kwargs: object) -> None:
+        worker.assert_not_called()
+        assert (
+            webview.create_window.call_args.args[1]
+            == window.get_current_url.return_value
+        )
+        api = {f.__name__: f for f in window.expose.call_args.args}
+        listed = api["list_projects"]()["projects"]
+        assert listed == [project.model_dump()]
+        assert api["open_project"](project.id)["missing"] is True
+        window.create_file_dialog.return_value = None
+        assert api["open_folder"](project.id) == {}
+        worker.assert_not_called()
+        window.create_file_dialog.return_value = (str(tmp_path),)
+        assert "managed=1" in api["open_folder"](project.id)["url"]
+        assert api["list_projects"]().get("error")
+
+    webview.start.side_effect = select
+    launch()
+    worker.assert_called_once()
+    worker.return_value.close.assert_called_once_with(raise_failure=True)
+    (relocated,) = catalog.recent()
+    assert isinstance(relocated, LocalProject)
+    assert (relocated.id, relocated.path) == (project.id, str(tmp_path.resolve()))
+
+
+def test_picker_can_retry_after_worker_start_failure(
+    picker_window: tuple[MagicMock, MagicMock],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    webview, worker = picker_window
+    window = webview.create_window.return_value
+    monkeypatch.chdir(tmp_path)
+    worker.return_value.start.side_effect = [
+        RuntimeError("worker failed"),
+        "ws://localhost:1234",
+    ]
+
+    def select(*args: object, **kwargs: object) -> None:
+        api = {f.__name__: f for f in window.expose.call_args.args}
+        assert api["open_current_directory"]() == {"error": "worker failed"}
+        assert Catalog().recent() == []
+        assert "managed=1" in api["open_current_directory"]()["url"]
+
+    webview.start.side_effect = select
+    launch()
+
+
+def test_unreadable_catalog_does_not_prevent_opening_current_directory(
+    picker_window: tuple[MagicMock, MagicMock],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    webview, worker = picker_window
+    window = webview.create_window.return_value
+    monkeypatch.chdir(tmp_path)
+    state = Catalog().path
+    state.parent.mkdir(parents=True)
+    state.write_text("not a database")
+
+    def select(*args: object, **kwargs: object) -> None:
+        api = {f.__name__: f for f in window.expose.call_args.args}
+        assert api["list_projects"]().get("error")
+        assert "managed=1" in api["open_current_directory"]()["url"]
+
+    webview.start.side_effect = select
+    launch()
+    worker.return_value.close.assert_called_once()
+    assert state.read_text() == "not a database"
+
+
+def test_picker_remote_requires_token_and_workspace_confirmation(
+    picker_window: tuple[MagicMock, MagicMock],
+) -> None:
+    webview, worker = picker_window
+    window = webview.create_window.return_value
+    endpoint = "wss://remote.example/runner"
+    token = secrets.token_urlsafe(32)
+    token_path = credentials.token_path("connections", endpoint)
+    catalog = Catalog()
+    catalog.remember_remote(endpoint, "/old")
+    (project,) = catalog.recent()
+
+    def select(*args: object, **kwargs: object) -> None:
+        api = {f.__name__: f for f in window.expose.call_args.args}
+        assert api["open_project"](project.id)["needs_token"] is True
+        assert api["open_project"](project.id, token) == {"workspace": "/new"}
+        assert catalog.recent() == [project]
+        assert not token_path.exists()
+        assert "managed=0" in api["open_project"](project.id, token, "/new")["url"]
+
+    webview.start.side_effect = select
+    with patch(
+        "vectorops_code.desktop._remote_workspace", return_value="/new"
+    ) as probe:
+        launch()
+    worker.assert_not_called()
+    assert probe.await_count == 2
+    assert credentials.read_token(token_path) == token
+    (updated,) = catalog.recent()
+    assert isinstance(updated, RemoteProject)
+    assert (updated.id, updated.workspace) == (project.id, "/new")
+    catalog.forget(updated.id)
+    assert token_path.exists()
+
+
+def test_direct_remote_remembers_only_matching_reported_workspace() -> None:
+    webview = MagicMock()
+    endpoint = "ws://localhost:1234"
+    with (
+        patch.dict("sys.modules", {"webview": webview}),
+        patch("vectorops_code.desktop.AssetServer") as assets,
+    ):
+        origin = "http://127.0.0.1:8766"
+        assets.return_value.__enter__.return_value.origin = origin
+        window = webview.create_window.return_value
+        window.get_current_url.return_value = f"{origin}/"
+
+        def report(**kwargs: object) -> None:
+            (remember,) = window.expose.call_args.args
+            assert Catalog().recent() == []
+            assert remember("ws://other:1234", "/unrelated") is None
+            assert Catalog().recent() == []
+            assert remember(endpoint, "/project") is None
+            assert remember(endpoint, "/different") == "/project"
+
+        webview.start.side_effect = report
+        launch(None, endpoint, secrets.token_urlsafe(32))
+    (project,) = Catalog().recent()
+    assert isinstance(project, RemoteProject) and project.workspace == "/project"
 
 
 @pytest.mark.asyncio
@@ -103,6 +272,9 @@ async def test_owned_worker_stops_and_joins(tmp_path: Path) -> None:
                 json.dumps({"kind": "authenticate", "version": 2, "token": token})
             )
             assert json.loads(await socket.recv())["kind"] == "authenticated"
+        assert await _remote_workspace(endpoint, token, origin) == str(
+            tmp_path.resolve()
+        )
     finally:
         await asyncio.to_thread(worker.close)
     assert not worker.thread.is_alive()

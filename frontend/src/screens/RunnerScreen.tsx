@@ -88,7 +88,11 @@ function ConnectedRunner({ initial }: { initial: ConnectionSettings }) {
     () => preferences.attach(settingsConnection),
     [preferences.attach, settingsConnection],
   );
-  useWorkspaceTitle(runner.api, runner.status === "Connected");
+  useWorkspaceTitle(
+    runner.api,
+    runner.status === "Connected",
+    runner.settings.endpoint,
+  );
   const promptHistory = React.useMemo(
     () =>
       runner.api ? new PromptHistoryApi(runner.api.connection) : undefined,

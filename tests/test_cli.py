@@ -10,7 +10,6 @@ from vectorops_code import cli, credentials, dev
 @pytest.mark.parametrize(
     "arguments",
     [
-        [],
         ["project"],
         ["desktop", "project"],
         ["desktop", "--workspace", "project"],
@@ -24,9 +23,18 @@ def test_local_start_needs_no_token_or_ports(
     monkeypatch.delenv("RUNNER_DESKTOP_TOKEN", raising=False)
     with patch("vectorops_code.desktop.launch") as launch:
         cli.main(arguments)
-    launch.assert_called_once_with(
-        Path("project") if arguments else Path.cwd(), None, None, 0
-    )
+    launch.assert_called_once_with(Path("project"), None, None, 0)
+
+
+@pytest.mark.parametrize("arguments", [[], ["desktop"]])
+def test_desktop_without_path_preserves_unspecified_workspace(
+    arguments: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VECTOROPS_CODE_TOKEN", raising=False)
+    monkeypatch.delenv("RUNNER_DESKTOP_TOKEN", raising=False)
+    with patch("vectorops_code.desktop.launch") as launch:
+        cli.main(arguments)
+    launch.assert_called_once_with(None, None, None, 0)
 
 
 def test_conflicting_project_options_are_rejected() -> None:
@@ -192,7 +200,7 @@ def test_legacy_attach_uses_automatic_asset_port(
     monkeypatch.setenv("VECTOROPS_CODE_TOKEN", "x" * 43)
     with patch("vectorops_code.desktop.launch") as launch:
         cli.main(["desktop", "--endpoint", "ws://localhost:1234"])
-    launch.assert_called_once_with(Path.cwd(), "ws://localhost:1234", "x" * 43, 0)
+    launch.assert_called_once_with(None, "ws://localhost:1234", "x" * 43, 0)
 
 
 def test_connect_noninteractive_requires_port() -> None:

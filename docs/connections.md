@@ -33,6 +33,8 @@ The desktop allocates its frontend HTTP port automatically. Multiple windows can
 
 Closing this desktop only disconnects it. Stop the worker in its terminal with Ctrl+C. Use an operating-system service to keep it running independently of a terminal session. Do not start two workers for the same project.
 
+After a successful connection, the project appears in **Recent Projects** when you start `vectorops-code` without a path. Start the remote worker and any required tunnel before selecting it. If the token is missing or rejected, enter the current worker token. If the endpoint now serves a different workspace, confirm before replacing the saved project. Endpoints with query parameters are not saved in recents because the URL may contain credentials.
+
 ## Token storage and overrides
 
 Authentication uses one shared bearer token. An automatically generated worker token and a user-provided token use the same protocol; the client must have the same value as the worker.

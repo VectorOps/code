@@ -2,6 +2,9 @@ version = 1
 revision = 3
 requires-python = "==3.13.*"
 
+[manifest]
+overrides = [{ name = "connect", git = "https://github.com/vectorops/connect.git?rev=ffaa1db4fdfec4374d77bb02956b8528845f755f" }]
+
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -206,7 +209,7 @@ wheels = [
 [[package]]
 name = "connect"
 version = "0.1.0"
-source = { git = "https://github.com/vectorops/connect.git?rev=5b3de9027c4c3c7d9cf5d60f3b317ca5be274c28#5b3de9027c4c3c7d9cf5d60f3b317ca5be274c28" }
+source = { git = "https://github.com/vectorops/connect.git?rev=ffaa1db4fdfec4374d77bb02956b8528845f755f#ffaa1db4fdfec4374d77bb02956b8528845f755f" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pydantic" },
@@ -1162,7 +1165,7 @@ dev = [
 requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6,<4" },
     { name = "pywebview", marker = "extra == 'desktop'", specifier = ">=6.2.1,<7" },
-    { name = "vectorops-runner", git = "https://github.com/vectorops/runner.git?rev=457c4eb5363f905fde0d2206bb10321a97327e64" },
+    { name = "vectorops-runner", git = "https://github.com/vectorops/runner.git?rev=00732ecdcfa0c340b56085b14462c6bb2d77f14b" },
     { name = "websockets", specifier = ">=15,<16" },
 ]
 provides-extras = ["desktop"]
@@ -1179,7 +1182,7 @@ dev = [
 [[package]]
 name = "vectorops-runner"
 version = "0.1.0"
-source = { git = "https://github.com/vectorops/runner.git?rev=457c4eb5363f905fde0d2206bb10321a97327e64#457c4eb5363f905fde0d2206bb10321a97327e64" }
+source = { git = "https://github.com/vectorops/runner.git?rev=00732ecdcfa0c340b56085b14462c6bb2d77f14b#00732ecdcfa0c340b56085b14462c6bb2d77f14b" }
 dependencies = [
     { name = "aiohttp" },
     { name = "anyio" },

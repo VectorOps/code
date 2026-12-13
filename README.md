@@ -36,10 +36,10 @@ Node.js is only needed to build the interface or work on it, not to run the buil
 From the `code` directory, run:
 
 ```bash
-uv run --extra desktop vectorops-code /path/to/your/project
+uv run --extra desktop vectorops-code
 ```
 
-Replace the path with the project you want to work on. Omit it to open the current directory. The desktop starts a local worker and connects automatically; no port or connection token setup is needed.
+Choose a recent project or select **Open Folder…**. To skip the picker, pass a project path, for example `vectorops-code /path/to/your/project` or `vectorops-code .` for the current directory. The desktop starts a local worker when you open a folder; no port or token setup is needed.
 
 1. Open **Settings > LLM authentication** to add your provider credentials or sign in with a supported provider.
 2. Open **Settings > LLM profiles** to choose a model.

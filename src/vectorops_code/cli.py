@@ -102,7 +102,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__,
         usage="%(prog)s [PROJECT] | {connect,desktop,serve} ...",
-        epilog="Start locally with vectorops-code [PROJECT], or attach with vectorops-code connect.",
+        epilog="Choose a project with vectorops-code, open a path directly, or attach with vectorops-code connect.",
     )
     commands = parser.add_subparsers(dest="command", required=True, prog=parser.prog)
     worker = commands.add_parser("serve", help="Run an independent headless worker")
@@ -170,9 +170,9 @@ def main(argv: Optional[list[str]] = None) -> None:
             return
         if args.project is not None and args.workspace is not None:
             parser.error("specify PROJECT or --workspace, not both")
-        workspace = args.project or args.workspace or Path.cwd()
+        workspace = args.project or args.workspace
         if args.command == "serve":
-            workspace = workspace.expanduser().resolve()
+            workspace = (workspace or Path.cwd()).expanduser().resolve()
             if not workspace.is_dir():
                 raise ValueError(f"Project directory does not exist: {workspace}")
             if not 0 <= args.port <= 65535:

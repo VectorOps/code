@@ -6,6 +6,7 @@ import { useWorkspaceTitle } from "../src/hooks/useWorkspaceTitle";
 
 vitest.afterEach(() => {
   testing.cleanup();
+  delete window.pywebview;
   vitest.vi.restoreAllMocks();
 });
 
@@ -98,5 +99,40 @@ vitest.test(
     view.rerender({ api });
     await testing.act(async () => {});
     vitest.expect(document.title).toBe("VectorOps Code");
+  },
+);
+
+vitest.test(
+  "remembers the authenticated workspace even when the desktop bridge loads later",
+  async () => {
+    const api = client();
+    vitest.vi
+      .spyOn(api.connection, "request")
+      .mockResolvedValue({ workspace: "/new" });
+    const endpoint = "ws://localhost";
+    const view = testing.renderHook(
+      ({ connected }) => useWorkspaceTitle(api, connected, endpoint),
+      {
+        initialProps: { connected: false },
+      },
+    );
+    view.rerender({ connected: true });
+    await testing.waitFor(() =>
+      vitest.expect(document.title).toBe("VectorOps Code - /new"),
+    );
+    const remember = vitest.vi
+      .fn()
+      .mockResolvedValueOnce("/old")
+      .mockResolvedValueOnce(null);
+    vitest.vi.spyOn(window, "confirm").mockReturnValue(true);
+    window.pywebview = {
+      api: { authenticate: vitest.vi.fn(), remember_workspace: remember },
+    };
+    testing.fireEvent(window, new Event("pywebviewready"));
+    await testing.waitFor(() =>
+      vitest
+        .expect(remember)
+        .toHaveBeenLastCalledWith(endpoint, "/new", "/old"),
+    );
   },
 );

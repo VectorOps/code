@@ -7,7 +7,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "vectorops-runner @ git+https://github.com/vectorops/runner.git@457c4eb5363f905fde0d2206bb10321a97327e64",
+    "vectorops-runner @ git+https://github.com/vectorops/runner.git@00732ecdcfa0c340b56085b14462c6bb2d77f14b",
     "websockets>=15,<16",
     "jinja2>=3.1.6,<4",
 ]
@@ -37,6 +37,11 @@ vectorops_code = ["web/*", "web/assets/*", "icons/*"]
 
 [dependency-groups]
 dev = ["black>=25", "mypy>=1.11,<2", "pytest>=8,<9", "pytest-asyncio>=0.23,<1", "watchfiles>=1,<2"]
+
+[tool.uv]
+override-dependencies = [
+    "connect @ git+https://github.com/vectorops/connect.git@ffaa1db4fdfec4374d77bb02956b8528845f755f",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

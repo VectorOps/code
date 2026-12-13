@@ -8,6 +8,7 @@ import stat
 from typing import Literal
 
 from vectorops.runner.control.auth import validate_token
+from vectorops.runner.global_config import atomic_write, private_directory
 
 
 def token_path(kind: Literal["workers", "connections"], identity: str) -> Path:
@@ -36,8 +37,12 @@ def read_token(path: Path) -> str:
             raise ValueError(f"Invalid connection token in {path}") from None
 
 
-def save_token(path: Path, token: str) -> None:
+def save_token(path: Path, token: str, *, replace: bool = False) -> None:
     token = validate_token(token)
+    if replace:
+        private_directory(path.parent)
+        atomic_write(path, (token + "\n").encode())
+        return
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as stream:

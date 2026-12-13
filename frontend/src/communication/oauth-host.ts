@@ -1,9 +1,10 @@
 import type { ConnectionSettings } from "../models/runner";
+import type { LauncherHost } from "./launcher-host";
 
 declare global {
   interface Window {
     pywebview?: {
-      api: {
+      api: LauncherHost & {
         authenticate(
           endpoint: string,
           token: string,

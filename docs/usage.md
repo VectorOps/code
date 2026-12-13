@@ -112,6 +112,8 @@ With the Debug interface enabled, you can expand worker branches and see activit
 
 Desktop preferences are saved on the machine running the worker. Settings and prompt history are shared across projects for that account; conversation visibility belongs to each workspace. They are not saved in browser storage. Reconnecting loads that host's preferences.
 
+Recent projects are saved separately on the machine running the desktop. **Forget** in the project picker removes the shortcut without deleting files or credentials. If a local folder has moved, select its entry and then choose **Locate Folder…**. The desktop stores recents in `launcher.sqlite3` under `~/Library/Application Support/VectorOps Code/` on macOS or `~/.local/state/vectorops-code/` on Linux. An absolute `XDG_STATE_HOME` overrides the base directory and uses the `vectorops-code/` subdirectory.
+
 | Data | Default location |
 | --- | --- |
 | Appearance, default workflow, image and history limits, and debug preference | `~/.config/vops-runner/desktop-settings.json` |
